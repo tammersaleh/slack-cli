@@ -6,8 +6,8 @@ Slack CLI for agent/automation use. Go, kong, slack-go/slack. JSONL output,
 OAuth + Desktop auth, bot and session (`xoxc-`) tokens, public and
 undocumented internal APIs. Mostly reads; the writes are channel creation and
 membership (`channel create`/`invite`/`kick`), drafts (including uploading a
-file to attach to one), sidebar sections, and Slack Lists, and it never posts
-a message.
+file to attach to one), sidebar sections, Slack Lists, and clearing Activity
+items, and it never posts a message.
 
 ## Design constraint: no message sending
 
@@ -63,6 +63,8 @@ session tokens and use the same auth pattern as Desktop extraction.
 Key endpoints:
 - `saved.list` - list saved-for-later items (JSON or form body; page size is `limit`, 1-50, default 20; `count` is ignored)
 - `client.counts` - get all channels the user is in (Enterprise Grid safe)
+- `activity.feed` - Activity inbox items (form body; `mode=chrono_v1`, `is_activity_inbox=true`, `types` required, `limit` 1-50, `cursor`, `unread_only`, `archive_only`)
+- `activity.archive` - clear an Activity item (`type`, `key`, `ts` = the item's `feed_ts`; answers ok for a key that names nothing)
 - `users.channelSections.list` - list sidebar sections
 - `users.channelSections.create` - create a sidebar section (requires an `emoji` param, empty is fine)
 - `users.channelSections.set` - rename a section / set its emoji (omitted keys are cleared)
@@ -357,6 +359,7 @@ the rule was broken. Finish the workflow, then report what shipped.
 ```
 cmd/
   root.go        # CLI struct, global flags, NewPrinter/NewClient/NewResolver
+  activity.go    # activity list/clear (internal API)
   auth.go        # auth login/logout/status
   bookmark.go    # bookmark list
   cache.go       # cache info/clear
@@ -602,6 +605,15 @@ Details are in `docs/draft-internals.md` and `docs/draft-messages.md`.
 - Record writes (cmd/list_records.go, cmd/list_values.go): `lists.records.create` addresses columns by key with scalar values, and `lists.cells.update` addresses them by id with typed objects. Both build from one `cellWrite`. Validate fully before the first call because Slack silently drops unknown keys. A name-shaped channel value takes the conditional two-client split. `update` re-reads through `lists.records.info`.
 
 Details are in `docs/lists.md` and `docs/lists-plan.md`.
+
+### Activity
+
+- `activity list` and `activity clear` (cmd/activity.go) use the session client only, form-encoded, with no two-client split. Every `activity.feed` request sends `mode=chrono_v1`, `is_activity_inbox=true`, and `types`. The default `types` is the `activityTypes` slice, which is also what `--type` and the key parser validate against.
+- `activity.archive` answers ok for a key that names nothing. `activity clear` looks every key up in the feed before the first write (`lookupActivity`), archives only a key found live, and never sends an archive for a key the lookup missed. A walk that stops at `activityLookupMaxPages` makes a miss `activity_lookup_incomplete`, never `activity_not_found`.
+- Every failed lookup or archive call aborts through `abortWithTrailer`. No archive error marks a row. `activity.archive` rides `RetryInternalForm` because it sets state.
+- `activityRow` cannot fail a page. A type with no extractor, or a field of the wrong shape, prints the base fields.
+
+Details are in `docs/activity.md`.
 
 ### Search
 

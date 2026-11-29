@@ -39,6 +39,7 @@ type CLI struct {
 	// users.info fallback path. Nil before Context() is called.
 	ctx context.Context
 
+	Activity  ActivityCmd  `cmd:"" help:"Activity inbox: list and clear items (requires session token)."`
 	Auth      AuthCmd      `cmd:"" help:"Manage authentication."`
 	Bookmark  BookmarkCmd  `cmd:"" aliases:"bookmarks" help:"Channel bookmarks."`
 	Cache     CacheCmd     `cmd:"" help:"Cache management."`

@@ -1,6 +1,6 @@
 ---
 name: slack-cli
-description: "Read and manage Slack: messages, threads, channels, users, files, search, saved items, drafts, sidebar sections, Slack Lists, and handing the user a table they can paste into Slack. Load this BEFORE running any `slack` command - the CLI has its own grammar (`slack thread list`, `slack message get`, `slack channel list --query`), NOT Slack Web-API method names (no `conversations.replies`, `channel find`, `message read`)."
+description: "Read and manage Slack: messages, threads, channels, users, files, search, saved items, the Activity inbox, drafts, sidebar sections, Slack Lists, and handing the user a table they can paste into Slack. Load this BEFORE running any `slack` command - the CLI has its own grammar (`slack thread list`, `slack message get`, `slack channel list --query`), NOT Slack Web-API method names (no `conversations.replies`, `channel find`, `message read`)."
 argument-hint: ""
 allowed-tools:
   - Bash(slack *)
@@ -63,10 +63,12 @@ Common errors and their recovery:
 | `draft_already_sent` | `draft update` on a draft the user already sent. Nothing was written. Stop tracking the id; do not recreate the draft unless a new message is wanted |
 | `draft_lookup_incomplete` | The id is not an unsent draft the CLI can see: it is absent from the newest 100 drafts and from Slack's active drafts. It may be a sent or deleted draft older than the newest 100, or not exist. Do not recreate it on this evidence; ask the user to check the Drafts panel |
 | `section_not_found` | `slack section list` |
+| `activity_not_found` | `slack activity list --include-read` for current keys (`--cleared` for cleared ones). Nothing was written for that key |
+| `activity_lookup_incomplete` | The key was not in the newest 1000 items of its type. Nothing was written. Re-list for a current key, or ask the user to clear it in Slack |
 | `thread_not_found` | `slack message list <channel> --has-replies` to find threads |
 | `invalid_timestamp` | RFC 3339, `YYYY-MM-DD`, or raw Slack ts (`1713300000.123456`). Match the `hint`. |
 | `invalid_blocks` / `missing_blocks` | Pipe Markdown with `--markdown`, or Block Kit JSON whose top-level blocks are `rich_text`, `header`, or `divider`. See draft docs below. A draft with `--file` needs no body. |
-| `rate_limited` | Exit 3. Pages are retried automatically; if it still fails, resume from `_meta.next_cursor` after a wait. `user info` lookups, internal reads (`section list`, `draft list`, `saved counts`, `channel managers`), the name lookups in `section channels`/`find`, and `section move`/`rename`/`emoji` are retried too. Other single-shot commands (`message get`, `reaction list`, `channel info`, `file info`) and creates and draft and list writes are not: wait (`detail` names Slack's `Retry-After` when it sent one) and rerun. Slack's raw `ratelimited` string is always reported as `rate_limited` |
+| `rate_limited` | Exit 3. Pages are retried automatically; if it still fails, resume from `_meta.next_cursor` after a wait. `user info` lookups, internal reads (`section list`, `draft list`, `saved counts`, `channel managers`), the name lookups in `section channels`/`find`, `section move`/`rename`/`emoji`, and `activity clear` are retried too. Other single-shot commands (`message get`, `reaction list`, `channel info`, `file info`) and creates and draft and list writes are not: wait (`detail` names Slack's `Retry-After` when it sent one) and rerun. Slack's raw `ratelimited` string is always reported as `rate_limited` |
 | `invalid_cursor` | The cursor is void. Rerun without `--cursor`; a cursor only works for the same command, flags, and workspace that produced it |
 | `search_page_limit` / `file_page_limit` | The run asked for a page above 100, the last one Slack serves (10,000 results at `--limit 100`). Terminal, no cursor. Search: split the query with `before:`/`after:` and run each window with `--all --limit 100`. `file list`: narrow with `--channel`, `--user`, or `--types` |
 | `timeout` | The `--timeout` budget expired. Raise it, drop it, or resume from `_meta.next_cursor` |
@@ -433,6 +435,21 @@ slack saved counts
 
 `--limit` is the page size, 1-50 (default 20). Above 50 is `invalid_input`. Use
 `--all` for every saved item.
+
+### Activity (requires session token)
+
+The Activity inbox: mentions, thread replies, reactions, DMs, invites.
+
+```
+slack activity list [--limit N] [--all] [--include-read] [--cleared] [--type TYPE]...
+slack activity clear <key>...
+```
+
+`activity list` shows unread items, newest first. `--include-read` adds read ones. `--cleared` lists cleared items instead. `--limit` is 1-50 (default 20). `--type` narrows by item type and repeats: `at_user`, `at_user_group`, `at_channel`, `at_everyone`, `thread_v2`, `dm`, `mpdm`, `bot_dm_bundle`, `message_reaction`, `keyword`, `internal_channel_invite`, `quietly_added_to_channel`, and others listed in `slack activity list --help`. An unknown type is `invalid_input`.
+
+Rows are `key`, `type`, `ts`, `is_unread`, `is_cleared`, plus whichever of `channel_id`, `message_ts`, `thread_ts`, `user_id`, `reaction`, `unread_count` the item has. `user_id` is the author of a mention, the reactor of a `message_reaction`, or the inviter. For `thread_v2`, `message_ts` is the latest reply. Rows have no message text: follow up with `slack message get <channel_id> <message_ts>` or `slack thread list <channel_id> <thread_ts>`.
+
+`activity clear` removes items from the inbox (the "Clear" button). Pass `key` values exactly as `activity list` printed them. The CLI cannot undo a clear, so clear only what the user asked to clear. Rows are `{key, status}` with `cleared` or `already_cleared`. A key the feed does not hold is an `activity_not_found` error row, exit 1, and nothing is written for it. `activity_lookup_incomplete` means the key was not among the newest 1000 items of its type, so the CLI could not confirm it exists and wrote nothing: re-list to get a current key. Any Slack failure aborts with `{"_meta":{"has_more":true,"error":...}}`: rerun the same command.
 
 ### Sidebar Sections (requires session token)
 

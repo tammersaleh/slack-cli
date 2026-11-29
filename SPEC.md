@@ -531,7 +531,7 @@ Requests that go through the shared retry are attempted up to 5 times: every pag
 {"error":"rate_limited","detail":"Rate limited after 5 attempts on conversations.history","endpoint":"conversations.history"}
 ```
 
-The internal API methods (`saved.*`, `users.channelSections.*`, `drafts.*`, `lists.*`, `client.counts`, `admin.roles.entity.listAssignments`) follow the same rules, and a 429 that carries no `Retry-After` still counts as a rate limit. The internal calls retried are the paginated ones (`saved list`, `list records`, `list find`), the reads (`users.channelSections.list`, `saved.list` for `saved counts`, `client.counts`, `admin.roles.entity.listAssignments`, `files.info` for lists, `drafts.list`, `lists.records.info`), and two writes that set state and so are safe to repeat: `users.channelSections.set` (`section rename`/`emoji`) and `users.channelSections.channels.bulkUpdate` (`section move`). `section channels` and `section find` also retry each `conversations.info` name lookup.
+The internal API methods (`saved.*`, `activity.*`, `users.channelSections.*`, `drafts.*`, `lists.*`, `client.counts`, `admin.roles.entity.listAssignments`) follow the same rules, and a 429 that carries no `Retry-After` still counts as a rate limit. The internal calls retried are the paginated ones (`saved list`, `activity list`, `list records`, `list find`), the reads (`activity.feed` for the `activity clear` lookup, `users.channelSections.list`, `saved.list` for `saved counts`, `client.counts`, `admin.roles.entity.listAssignments`, `files.info` for lists, `drafts.list`, `lists.records.info`), and three writes that set state and so are safe to repeat: `users.channelSections.set` (`section rename`/`emoji`), `users.channelSections.channels.bulkUpdate` (`section move`), and `activity.archive` (`activity clear`). `section channels` and `section find` also retry each `conversations.info` name lookup.
 
 Other single-shot calls are not retried: `conversations.create` (`channel create`), every `drafts.*` write, `users.channelSections.create`, every `lists.*` write, and the public calls outside the list above. Repeating a create could create twice. A rate limit on one of them is reported at once, with the wait Slack asked for in `detail` when it sent one:
 
@@ -2156,6 +2156,118 @@ Errors:
 
 Slack API: `team.info`
 
+### activity
+
+Slack's Activity inbox. Uses the internal `activity.feed` and `activity.archive` APIs. Requires `xoxc-` session token, which on Enterprise Grid is the org (`E`-prefix) one.
+
+#### slack activity list
+
+```
+slack activity list [flags]
+  --limit          Page size, 1-50 (default: 20)
+  --cursor         Continue from previous page
+  --all            Fetch all pages
+  --include-read   Include read items
+  --cleared        List cleared items instead
+  --type           Only these types (repeatable)
+```
+
+Lists unread items, newest first. `--include-read` adds read items. `--cleared` lists the items that were cleared from the inbox instead, read and unread alike, so `--include-read` changes nothing beside it. The default answer never holds a cleared item.
+
+`--limit` is the page size, sent as `activity.feed`'s `limit` on every page. Slack serves 1 to 50 rows per page, so a value outside that range is `invalid_input` before any request, `0` and negatives included.
+
+`--type` narrows the listing to the named item types. Repeat it for several, or separate names with commas. A repeated value is sent once. A name outside the list below is `invalid_input` before any request. Without `--type` the request names every type:
+
+`at_user`, `at_user_group`, `at_channel`, `at_everyone`, `channel`, `dm`, `mpdm`, `keyword`, `message_reaction`, `internal_channel_invite`, `external_channel_invite`, `external_dm_invite`, `shared_workspace_invite`, `team_joiner_invite`, `unjoined_channel_mention`, `list_record_assigned`, `list_record_edited`, `list_user_mentioned`, `list_todo_notification`, `list_approval_request`, `list_approval_reviewed`, `bot_dm_bundle`, `thread_v2`, `saved_reminder`, `calendar_upcoming_event`, `generic_system_alert`, `file_deleted`, `quietly_added_to_channel`, `code_review_requested`.
+
+```
+$ slack activity list --limit=3
+{"key":"at_user-C01ABC-1709251200.000100","type":"at_user","ts":"1709251200.000100","ts_iso":"2024-03-01T00:00:00Z","is_unread":true,"is_cleared":false,"channel_id":"C01ABC","channel_name":"general","message_ts":"1709251200.000100","message_ts_iso":"2024-03-01T00:00:00Z","user_id":"U01XYZ","user_name":"alice"}
+{"key":"message_reaction-C01ABC-1709164800.000050","type":"message_reaction","ts":"1709251100.000000","ts_iso":"2024-02-29T23:58:20Z","is_unread":true,"is_cleared":false,"channel_id":"C01ABC","channel_name":"general","message_ts":"1709164800.000050","message_ts_iso":"2024-02-29T00:00:00Z","user_id":"U02MGR","user_name":"bob","reaction":"tada"}
+{"key":"thread_v2-C02DEF-1709164800.000050","type":"thread_v2","ts":"1709251000.000000","ts_iso":"2024-02-29T23:56:40Z","is_unread":true,"is_cleared":false,"channel_id":"C02DEF","channel_name":"eng","thread_ts":"1709164800.000050","thread_ts_iso":"2024-02-29T00:00:00Z","message_ts":"1709251000.000000","message_ts_iso":"2024-02-29T23:56:40Z","unread_count":3}
+{"_meta":{"has_more":true,"next_cursor":"YWN0aXZpdHk"}}
+```
+
+Every row has:
+
+- `key` - the item's id. Pass it to `activity clear`. It starts with the type.
+- `type` - the item type.
+- `ts` - when the item entered the feed (Slack's `feed_ts`).
+- `is_unread`, `is_cleared`.
+
+`is_bot` appears when Slack sent a boolean for it. The rest depends on what the item carries:
+
+| Field | Meaning |
+|---|---|
+| `channel_id` | The conversation the item points at. |
+| `message_ts` | The message. For `thread_v2` it is the latest reply, for `dm` and `bot_dm_bundle` the latest message. |
+| `thread_ts` | The thread parent (`thread_v2`). |
+| `user_id` | The message author for mentions and invites, the reactor for `message_reaction`, the inviter for `quietly_added_to_channel`. |
+| `reaction` | The emoji name (`message_reaction`). |
+| `unread_count` | Unread messages in the thread or bundle (`thread_v2`, `bot_dm_bundle`). |
+
+The feed carries no message text. Read it with `slack message get <channel_id> <message_ts>`.
+
+`channel_name` and `user_name` come from the standard output enrichment and are best-effort.
+
+A type the CLI has no extractor for still prints `key`, `type`, `ts`, and the flags. A field of an unexpected shape is left out. Neither fails the page.
+
+Errors:
+
+- `not_authed` (exit 2): No session token (requires xoxc-).
+- `session_token_required` (exit 2): Bot/user token provided.
+- `invalid_input` (exit 1): `--limit` outside 1-50, an unknown `--type`, or `--all` with `--cursor`.
+- `invalid_arguments` (exit 1): Slack refused the request, for example a type this account does not serve. `detail` carries Slack's message.
+
+Slack API: `activity.feed` (internal, undocumented)
+
+#### slack activity clear
+
+```
+slack activity clear <key>...
+```
+
+Clears items from the inbox, as the "Clear" action in Slack's Activity view does. A cleared item leaves `activity list` and appears under `activity list --cleared`.
+
+Slack answers ok to clearing a key that names nothing, so the command finds every item in the feed before it writes:
+
+1. Each key's type is read from its prefix: the longest known type followed by `-` or `.`. A key with no such prefix is `invalid_input` before any request, and nothing is cleared.
+2. Each type's keys are looked up in one walk of the feed for that type, read and unread, in pages of 50, up to 20 pages. The walk stops once its keys are found.
+3. A key that walk did not find is looked up once more among the cleared items, with the same bound.
+
+All lookups finish before the first write. One row per key, in input order:
+
+```
+$ slack activity clear at_user-C01ABC-1709251200.000100 dm-D01ABC thread_v2-C02DEF-1709164800.000050
+{"key":"at_user-C01ABC-1709251200.000100","status":"cleared"}
+{"key":"dm-D01ABC","status":"already_cleared"}
+{"key":"thread_v2-C02DEF-1709164800.000050","error":"activity_not_found","detail":"no thread_v2 item with this key, live or cleared","hint":"Run 'slack activity list --include-read' for current keys."}
+{"_meta":{"has_more":false,"error_count":1}}
+```
+
+- `status: "cleared"` - the item was live and this run cleared it (`activity.archive` with the item's type, key, and feed timestamp).
+- `status: "already_cleared"` - the item was found among the cleared items. No write is made.
+- `error: "activity_not_found"` - both walks reached the end of the feed without the key. No write is made.
+- `error: "activity_lookup_incomplete"` - the key was not found and a walk stopped at the 20-page cap, so the item may exist further back. No write is made. A capped walk never reports `activity_not_found`.
+
+An error row counts in `_meta.error_count` and makes the exit 1, after every other key has been handled. Nothing goes to stderr.
+
+A key given twice gets one lookup and one write, and each of its rows carries the same status.
+
+Any failed request is fatal, whichever key or type it was for. A failed lookup prints no rows and makes no write. A failed `activity.archive` keeps the rows already printed. Both end stdout with `{"_meta":{"has_more":true,"error":"<code>"}}` and put the error on stderr. The trailer adds `error_count` when error rows were printed before the failure. Rerun the same command: a key cleared by the first run reports `already_cleared`.
+
+`activity.archive` sets state and is safe to repeat, so a rate limit on it is retried.
+
+There is no command to undo a clear.
+
+Errors:
+
+- `not_authed` (exit 2): No session token (requires xoxc-).
+- `session_token_required` (exit 2): Bot/user token provided.
+- `invalid_input` (exit 1): A key that does not start with a known type.
+
+Slack API: `activity.feed`, `activity.archive` (internal, undocumented)
+
 ### saved (Phase 2)
 
 Uses the internal `saved.list` API. Requires `xoxc-` session token.
@@ -3095,6 +3207,7 @@ Credentials are stored in `slack-cli/credentials.json` inside the user config di
 ### Phase 3: Advanced
 
 - `draft create`, `draft list`, `draft update`, `draft delete` (internal `drafts.*` API)
+- `activity list`, `activity clear` (internal `activity.*` API)
 - `channel mark` (mark as read)
 - `auth switch` (multi-workspace)
 
