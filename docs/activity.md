@@ -83,3 +83,16 @@ The row uses `ts` for `feed_ts` and one `user_id` for the author, the reactor, o
 - `activity.archive` on any type other than `at_user_group`.
 - A bot token, and a non-Grid workspace.
 - Item fields for the types not seen with data. Those rows print the base fields only.
+
+## Live verification
+
+Verified 2026-11-29 with the installed 6.1.0 on an Enterprise Grid org, desktop session token.
+
+- `activity list` with no unread items printed only the trailer. `--include-read --limit 50` returned 50 rows of eight types with a cursor. `--cleared` returned only rows with `is_cleared:true`. `--type at_user` returned only that type.
+- `feed_ts` arrives as a string, and the same string sent back as `ts` is accepted by `activity.archive`.
+- `channel_name`, `user_name`, and the `_iso` timestamps appear on the org token. `bot_dm_bundle` rows and some `dm` rows get no `channel_name`.
+- `activity clear` on one read `at_user_group` item printed `cleared`, and the item then appeared under `--cleared`. A second run printed `already_cleared`. The duplicate key in one command printed two `cleared` rows. The item was un-cleared afterwards through `activity.unarchive`.
+- A well-formed `at_user` key that names nothing printed `activity_lookup_incomplete`, because this account has more than 1,000 `at_user` items. `activity_not_found` was not seen live.
+
+Still unverified: clearing an unread item, clearing any type other than `at_user_group`, a bot token, and a non-Grid workspace.
+

@@ -1,6 +1,6 @@
 # Activity feed plan
 
-Status: implemented 2026-11-29 (`cmd/activity.go`, mock tests only). Live verification after release is still to do.
+Status: shipped in 6.1.0 and verified live 2026-11-29. Results are in `docs/activity.md`.
 
 ## Goal
 
