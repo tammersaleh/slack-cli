@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.1.0](https://github.com/tammersaleh/slack-cli/compare/v6.0.1...v6.1.0) (2026-11-29)
+
+
+### Features
+
+* add activity list and activity clear ([1a84425](https://github.com/tammersaleh/slack-cli/commit/1a84425c405fa6892f9a2353dcbf3072002ed4c5))
+
 ## [6.0.1](https://github.com/tammersaleh/slack-cli/compare/v6.0.0...v6.0.1) (2026-11-24)
 
 
