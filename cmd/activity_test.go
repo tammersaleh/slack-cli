@@ -1221,3 +1221,23 @@ func TestActivityClear_OneTypeLiveAndCleared(t *testing.T) {
 		t.Errorf("feed calls = %d, want 2 (one live walk, one cleared walk)", n)
 	}
 }
+
+// The first write failing leaves no rows at all: the trailer alone says the
+// run was cut short, and it carries no error_count.
+func TestActivityClear_FirstArchiveFailureAbortsWithNoRows(t *testing.T) {
+	m := &activityMock{live: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000001", false),
+		mentionItem("at_user-C01ABC-1.000002", "1.000002", false),
+	}}
+	m.archiveErr = func(int, url.Values) string { return "invalid_arguments" }
+
+	out, err := runWithMockSession(t, m.mux(), "activity", "clear",
+		"at_user-C01ABC-1.000001", "at_user-C01ABC-1.000002")
+	meta := assertFatalAbort(t, err, out, "invalid_arguments", output.ExitGeneral, 0)
+	if _, has := meta["error_count"]; has {
+		t.Errorf("trailer = %v, want no error_count", meta)
+	}
+	if n := len(m.archiveLog()); n != 1 {
+		t.Errorf("archive calls = %d, want 1 (nothing after the failure)", n)
+	}
+}
