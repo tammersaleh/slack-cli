@@ -116,6 +116,24 @@ type Printer struct {
 	KeepWhenTrue []string
 }
 
+// FieldsWithin reports whether --fields is set and names nothing outside keys.
+// A command uses it to skip work whose only product is fields the caller
+// filtered away. It is false with no --fields (every field is wanted) and for
+// any name outside keys, a misspelled one included, so a typo never takes the
+// cheap path. An alwaysKeptFields marker counts as outside unless keys lists
+// it: naming one asks for the check that produces it.
+func (p *Printer) FieldsWithin(keys ...string) bool {
+	if len(p.Fields) == 0 {
+		return false
+	}
+	for _, f := range p.Fields {
+		if !slices.Contains(keys, strings.TrimSpace(f)) {
+			return false
+		}
+	}
+	return true
+}
+
 // PrintItem writes a single data line as compact JSON with timestamp enrichment
 // and field filtering. Each call produces one line of JSONL.
 func (p *Printer) PrintItem(v any) error {

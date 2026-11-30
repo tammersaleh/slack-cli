@@ -558,3 +558,33 @@ func TestPrintItem_KeepWhenTrue(t *testing.T) {
 		}
 	})
 }
+
+func TestPrinter_FieldsWithin(t *testing.T) {
+	tests := []struct {
+		name   string
+		fields []string
+		keys   []string
+		want   bool
+	}{
+		{"no fields", nil, []string{"id"}, false},
+		{"empty fields", []string{}, []string{"id"}, false},
+		{"the one key", []string{"id"}, []string{"id"}, true},
+		{"repeated key", []string{"id", "id"}, []string{"id"}, true},
+		{"padded like the projection trims", []string{" id "}, []string{"id"}, true},
+		{"a second field", []string{"id", "name"}, []string{"id"}, false},
+		{"unknown name", []string{"nme"}, []string{"id"}, false},
+		{"key plus unknown name", []string{"id", "nme"}, []string{"id"}, false},
+		{"always-kept marker is not within", []string{"id", "enrich_error"}, []string{"id"}, false},
+		{"blank name", []string{"id", ""}, []string{"id"}, false},
+		{"subset of several keys", []string{"name"}, []string{"id", "name"}, true},
+		{"no keys", []string{"id"}, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Printer{Fields: tt.fields}
+			if got := p.FieldsWithin(tt.keys...); got != tt.want {
+				t.Errorf("FieldsWithin(%v) with Fields %v = %v, want %v", tt.keys, tt.fields, got, tt.want)
+			}
+		})
+	}
+}

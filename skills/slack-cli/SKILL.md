@@ -482,6 +482,11 @@ lookup failure (rate limit after retries, auth) prints no rows, a
 `{"_meta":{"has_more":true,"error":...}}` trailer, and fails: rerun. A DM in a
 section has `"name":""`.
 
+`section channels <id> --fields id` makes no per-channel lookup: one request,
+never rate limited by section size. It also checks no channel, so a channel
+Slack cannot show is a plain `id` row at exit 0. Use it when ids are all you
+need. `--fields id,enrich_error` keeps the lookups and marks those channels.
+
 ### Drafts (requires session token)
 
 Stage unsent messages. The CLI never sends - the human sends from the

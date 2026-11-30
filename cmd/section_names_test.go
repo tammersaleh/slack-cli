@@ -42,6 +42,16 @@ func (m *infoMock) callCount(id string) int {
 	return m.calls[id]
 }
 
+func (m *infoMock) totalCalls() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, c := range m.calls {
+		n += c
+	}
+	return n
+}
+
 func (m *infoMock) handler(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := r.FormValue("channel")
@@ -353,6 +363,131 @@ func TestSectionFind_NoMatchButUnresolved(t *testing.T) {
 	assertExactRow(t, rows[0], map[string]any{"id": "C04JKL", "enrich_error": "channel_not_found"})
 	if meta["error_count"] != float64(1) {
 		t.Errorf("meta = %v, want error_count:1", meta)
+	}
+}
+
+// --fields id needs nothing conversations.info knows, so no lookup runs: the
+// ids come straight from users.channelSections.list. Every channel answers
+// some_future_error, so one lookup would fail the command.
+func TestSectionChannels_FieldsIDSkipsLookups(t *testing.T) {
+	for _, fields := range []string{"id", "id,id", " id "} {
+		t.Run(fields, func(t *testing.T) {
+			m := newInfoMock()
+			for _, id := range []string{"C01ABC", "C02DEF", "C03GHI"} {
+				m.errs[id] = "some_future_error"
+			}
+
+			out, err := runWithMockSession(t, sectionNamesMux(t, m), "section", "channels", "S01ABC", "--fields", fields)
+			if err != nil {
+				t.Fatalf("--fields %q must not look channels up: %v", fields, err)
+			}
+			if got := m.totalCalls(); got != 0 {
+				t.Errorf("conversations.info calls = %d, want 0", got)
+			}
+			rows, meta := rowsAndMeta(t, out)
+			if len(rows) != 3 {
+				t.Fatalf("got %d rows, want 3:\n%s", len(rows), out)
+			}
+			for i, id := range []string{"C01ABC", "C02DEF", "C03GHI"} {
+				assertExactRow(t, rows[i], map[string]any{"id": id})
+			}
+			if len(meta) != 1 || meta["has_more"] != false {
+				t.Errorf("meta = %v, want only has_more:false", meta)
+			}
+		})
+	}
+}
+
+// With no lookup there is no existence check: a channel Slack cannot show is
+// a plain id row at exit 0, with no marker and no error_count.
+func TestSectionChannels_FieldsIDDoesNotCheckChannels(t *testing.T) {
+	m := resolvingInfoMock()
+	m.errs["C02DEF"] = "channel_not_found"
+
+	out, err := runWithMockSession(t, sectionNamesMux(t, m), "section", "channels", "S01ABC", "--fields", "id")
+	if err != nil {
+		t.Fatalf("--fields id checks no channel, so nothing can fail: %v", err)
+	}
+	rows, meta := rowsAndMeta(t, out)
+	if len(rows) != 3 {
+		t.Fatalf("got %d rows, want 3:\n%s", len(rows), out)
+	}
+	assertExactRow(t, rows[1], map[string]any{"id": "C02DEF"})
+	if _, ok := meta["error_count"]; ok {
+		t.Errorf("meta = %v, want no error_count", meta)
+	}
+}
+
+// Every other field set keeps the lookups, one per channel. An unknown name
+// must not take the no-lookup path, and naming enrich_error is how a caller
+// asks for the existence check without names.
+func TestSectionChannels_OtherFieldSetsStillLookUp(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []map[string]any
+	}{
+		{"no fields", nil, []map[string]any{
+			{"id": "C01ABC", "name": "ext-acme", "is_archived": false},
+			{"id": "C02DEF", "enrich_error": "channel_not_found"},
+			{"id": "C03GHI", "name": "ext-initech", "is_archived": true},
+		}},
+		{"unknown name", []string{"--fields", "nme"}, []map[string]any{
+			{}, {"enrich_error": "channel_not_found"}, {},
+		}},
+		{"id and unknown name", []string{"--fields", "id,nme"}, []map[string]any{
+			{"id": "C01ABC"}, {"id": "C02DEF", "enrich_error": "channel_not_found"}, {"id": "C03GHI"},
+		}},
+		{"name", []string{"--fields", "name"}, []map[string]any{
+			{"name": "ext-acme"}, {"enrich_error": "channel_not_found"}, {"name": "ext-initech"},
+		}},
+		{"id and name", []string{"--fields", "id,name"}, []map[string]any{
+			{"id": "C01ABC", "name": "ext-acme"},
+			{"id": "C02DEF", "enrich_error": "channel_not_found"},
+			{"id": "C03GHI", "name": "ext-initech"},
+		}},
+		{"id and enrich_error", []string{"--fields", "id,enrich_error"}, []map[string]any{
+			{"id": "C01ABC"}, {"id": "C02DEF", "enrich_error": "channel_not_found"}, {"id": "C03GHI"},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := resolvingInfoMock()
+			m.errs["C02DEF"] = "channel_not_found"
+
+			args := append([]string{"section", "channels", "S01ABC"}, tt.args...)
+			out, err := runWithMockSession(t, sectionNamesMux(t, m), args...)
+			assertExitError(t, err)
+
+			for _, id := range []string{"C01ABC", "C02DEF", "C03GHI"} {
+				if got := m.callCount(id); got != 1 {
+					t.Errorf("conversations.info calls for %s = %d, want 1", id, got)
+				}
+			}
+			rows, meta := rowsAndMeta(t, out)
+			if len(rows) != len(tt.want) {
+				t.Fatalf("got %d rows, want %d:\n%s", len(rows), len(tt.want), out)
+			}
+			for i, w := range tt.want {
+				assertExactRow(t, rows[i], w)
+			}
+			if meta["error_count"] != float64(1) {
+				t.Errorf("meta = %v, want error_count:1", meta)
+			}
+		})
+	}
+}
+
+// The section check comes before the field check.
+func TestSectionChannels_FieldsIDUnknownSection(t *testing.T) {
+	m := resolvingInfoMock()
+	out, err := runWithMockSession(t, sectionNamesMux(t, m), "section", "channels", "S09ZZZ", "--fields", "id")
+	assertOutputErrorCode(t, err, "section_not_found")
+	if out != "" {
+		t.Errorf("expected no stdout, got %q", out)
+	}
+	if got := m.totalCalls(); got != 0 {
+		t.Errorf("conversations.info calls = %d, want 0", got)
 	}
 }
 

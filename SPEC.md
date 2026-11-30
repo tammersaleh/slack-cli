@@ -531,7 +531,7 @@ Requests that go through the shared retry are attempted up to 5 times: every pag
 {"error":"rate_limited","detail":"Rate limited after 5 attempts on conversations.history","endpoint":"conversations.history"}
 ```
 
-The internal API methods (`saved.*`, `activity.*`, `users.channelSections.*`, `drafts.*`, `lists.*`, `client.counts`, `admin.roles.entity.listAssignments`) follow the same rules, and a 429 that carries no `Retry-After` still counts as a rate limit. The internal calls retried are the paginated ones (`saved list`, `activity list`, `list records`, `list find`), the reads (`activity.feed` for the `activity clear` and `activity unclear` lookups, `users.channelSections.list`, `saved.list` for `saved counts`, `client.counts`, `admin.roles.entity.listAssignments`, `files.info` for lists, `drafts.list`, `lists.records.info`), and four writes that set state and so are safe to repeat: `users.channelSections.set` (`section rename`/`emoji`), `users.channelSections.channels.bulkUpdate` (`section move`), `activity.archive` (`activity clear`), and `activity.unarchive` (`activity unclear`). `section channels` and `section find` also retry each `conversations.info` name lookup.
+The internal API methods (`saved.*`, `activity.*`, `users.channelSections.*`, `drafts.*`, `lists.*`, `client.counts`, `admin.roles.entity.listAssignments`) follow the same rules, and a 429 that carries no `Retry-After` still counts as a rate limit. The internal calls retried are the paginated ones (`saved list`, `activity list`, `list records`, `list find`), the reads (`activity.feed` for the `activity clear` and `activity unclear` lookups, `users.channelSections.list`, `saved.list` for `saved counts`, `client.counts`, `admin.roles.entity.listAssignments`, `files.info` for lists, `drafts.list`, `lists.records.info`), and four writes that set state and so are safe to repeat: `users.channelSections.set` (`section rename`/`emoji`), `users.channelSections.channels.bulkUpdate` (`section move`), `activity.archive` (`activity clear`), and `activity.unarchive` (`activity unclear`). `section channels` and `section find` also retry each `conversations.info` name lookup. `section channels --fields id` makes none.
 
 Other single-shot calls are not retried: `conversations.create` (`channel create`), every `drafts.*` write, `users.channelSections.create`, every `lists.*` write, and the public calls outside the list above. Repeating a create could create twice. A rate limit on one of them is reported at once, with the wait Slack asked for in `detail` when it sent one:
 
@@ -2463,8 +2463,8 @@ limit). The lookups are fail-closed:
   the error goes to stderr with its usual exit code. Rerun.
 
 `name` is never the channel ID. A conversation that has no name (a DM) is a
-successful lookup with `"name":""`. A row without a `name` key always carries
-`enrich_error`.
+successful lookup with `"name":""`. Unless `--fields` left `name` out, a row
+without a `name` key always carries `enrich_error`.
 
 ```
 $ slack section channels S02DEF
@@ -2473,7 +2473,26 @@ $ slack section channels S02DEF
 {"_meta":{"has_more":false,"error_count":1}}
 ```
 
-Slack API: `users.channelSections.list` + `conversations.info`
+`--fields id` makes no `conversations.info` call. The ids come from
+`users.channelSections.list`, so the command is one request whatever the
+section's size. No channel is checked: a channel Slack cannot show prints as
+a plain `id` row, with no `enrich_error` and no `error_count`, and the exit
+is 0.
+
+```
+$ slack section channels S02DEF --fields id
+{"id":"C01ABC"}
+{"id":"C02DEF"}
+{"_meta":{"has_more":false}}
+```
+
+Only a field list naming `id` and nothing else skips the lookups. Every other
+list runs them, including one with a misspelled name. `--fields id,enrich_error`
+runs them and prints `id` rows with the marker on each channel Slack cannot
+show: the existence check without the names.
+
+Slack API: `users.channelSections.list`, plus `conversations.info` unless
+`--fields` is `id` alone
 
 #### slack section find
 

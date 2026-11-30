@@ -566,7 +566,7 @@ Details are in `docs/saved-items.md`.
 
 ### Sections
 
-- `section channels` and `section find` read names through `lookupSectionChannels` (cmd/section.go), fail-closed. Only `channel_not_found` marks a row (`{id, enrich_error}`, exit 1). Anything else voids the read with zero rows and a trailer. Bounded worker loops use `runBounded` (cmd/bounded.go). Do not write another copy.
+- `section channels` and `section find` read names through `lookupSectionChannels` (cmd/section.go), fail-closed. Only `channel_not_found` marks a row (`{id, enrich_error}`, exit 1). Anything else voids the read with zero rows and a trailer. `section channels` skips the lookups when `p.FieldsWithin("id")` (`--fields` names `id` and nothing else) and prints the ids from `users.channelSections.list`, unchecked, at exit 0. Any other field set, a misspelled name included, runs them. Bounded worker loops use `runBounded` (cmd/bounded.go). Do not write another copy.
 - `section rename` and `section emoji` write via `users.channelSections.set`, which clears any key omitted from the form. `setSection` reads the current values, sends both `name` and `emoji`, re-fetches, and fails `rename_failed` or `emoji_failed` on a mismatch. `users.channelSections.create` needs an `emoji` key (empty is fine).
 - Emoji are sent as bare names. `normalizeEmojiArg` strips one surrounding colon pair from user input and touches nothing else. The server validates.
 - `section move` writes via `users.channelSections.channels.bulkUpdate`, form-encoded with JSON-string `insert` and `remove` params. An insert on an already-sectioned channel is ignored, so a move sends an insert for the target and a remove per source section. Omit `remove` when empty. `moved_count` comes from a re-fetch (`countMoved`).

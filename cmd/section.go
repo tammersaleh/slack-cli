@@ -16,7 +16,7 @@ import (
 
 type SectionCmd struct {
 	List     SectionListCmd     `cmd:"" help:"List sidebar sections."`
-	Channels SectionChannelsCmd `cmd:"" help:"List channels in a section. A channel Slack cannot show keeps its row with enrich_error and no name (exit 1)."`
+	Channels SectionChannelsCmd `cmd:"" help:"List channels in a section. A channel Slack cannot show keeps its row with enrich_error and no name (exit 1). --fields id makes no per-channel lookup and checks no channel."`
 	Find     SectionFindCmd     `cmd:"" help:"Find sectioned channels by name. A channel whose name cannot be read is emitted with enrich_error whatever the pattern (exit 1)."`
 	Move     SectionMoveCmd     `cmd:"" help:"Move channels to a section."`
 	Create   SectionCreateCmd   `cmd:"" help:"Create a sidebar section."`
@@ -205,6 +205,18 @@ func (c *SectionChannelsCmd) Run(cli *CLI) error {
 
 	if channelIDs == nil {
 		return output.SectionNotFound(c.SectionID)
+	}
+
+	// --fields id asks for nothing conversations.info knows, and the ids are
+	// already in hand. Skipping the lookups also skips the existence check:
+	// no row can carry enrich_error here.
+	if p.FieldsWithin("id") {
+		for _, id := range channelIDs {
+			if err := p.PrintItem(map[string]any{"id": id}); err != nil {
+				return err
+			}
+		}
+		return p.PrintMeta(output.Meta{})
 	}
 
 	// Every lookup finishes before the first row prints, so a failed read
