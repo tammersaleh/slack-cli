@@ -86,8 +86,8 @@ input order:
 
 status is "uncleared", or "not_cleared" for an item that was already in
 the inbox. Error rows and aborts are the same as for 'slack activity
-clear'. Clearing an unread item marks it read. Whether un-clearing makes
-it unread again is not measured.`
+clear'. Clearing an unread item marks it read. Un-clearing does not make it
+unread again.`
 }
 
 const (

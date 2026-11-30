@@ -79,7 +79,6 @@ The row uses `ts` for `feed_ts` and one `user_id` for the author, the reactor, o
 ## Not verified
 
 - The encoding of `feed_ts`. The code accepts a string or a bare number (`activityTS`).
-- Whether clearing an unread item also marks it read.
 - `activity.archive` on any type other than `at_user_group`.
 - A bot token, and a non-Grid workspace.
 - Item fields for the types not seen with data. Those rows print the base fields only.
@@ -106,6 +105,6 @@ The two commands are one function, `runActivityOp`, driven by an `activityOp` th
 
 The lookup reads the state the write applies to first: live for clear, cleared for unclear. That is where a key is expected, so the usual run makes one walk per type. A key present in both states is reported in the first one read, so it gets the write. That case was not seen live.
 
-Not measured: whether `activity.unarchive` restores unread on an item that was unread before it was cleared. `activity.archive` marks such an item read. The command and its docs make no promise either way.
+Verified 2026-11-30 with the installed 6.2.0: the four items cleared while unread the same day (two `at_user_group`, two `internal_channel_invite`) each printed `uncleared`, left `--cleared`, and returned to the feed with `is_cleared:false` and `is_unread:false`. So `activity.unarchive` does not restore unread. A second `unclear` on one of them printed `not_cleared`.
 
-`activity unclear` has not been run against Slack. Its behavior rests on the mock, whose `activity.unarchive` answers ok for any key and moves a cleared item back to the live set only when the key names one. `TestActivityUnclear_NotFoundMakesNoWrite` asserts on the recorded calls and was mutation-checked 2026-11-30.
+The not-found and incomplete-lookup paths of `activity unclear` were not run against Slack. They rest on the mock, whose `activity.unarchive` answers ok for any key and moves a cleared item back to the live set only when the key names one. `TestActivityUnclear_NotFoundMakesNoWrite` asserts on the recorded calls and was mutation-checked 2026-11-30.

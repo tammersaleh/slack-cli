@@ -452,7 +452,7 @@ Rows are `key`, `type`, `ts`, `is_unread`, `is_cleared`, plus whichever of `chan
 
 `activity clear` removes items from the inbox (the "Clear" button). Clearing an unread item also marks it read. Pass `key` values exactly as `activity list` printed them. Clear only what the user asked to clear. Rows are `{key, status}` with `cleared` or `already_cleared`. A key the feed does not hold is an `activity_not_found` error row, exit 1, and nothing is written for it. `activity_lookup_incomplete` means the key was not among the newest 1000 items of its type, so the CLI could not confirm it exists and wrote nothing: re-list to get a current key. Any Slack failure aborts with `{"_meta":{"has_more":true,"error":...}}`: rerun the same command.
 
-`activity unclear` puts cleared items back in the inbox. Take the keys from `slack activity list --cleared`. Rows are `{key, status}` with `uncleared`, or `not_cleared` for an item that was already in the inbox. Error rows and aborts are the same as for `activity clear`. Whether it restores unread is not measured, so look for the item with `--include-read`.
+`activity unclear` puts cleared items back in the inbox. Take the keys from `slack activity list --cleared`. Rows are `{key, status}` with `uncleared`, or `not_cleared` for an item that was already in the inbox. Error rows and aborts are the same as for `activity clear`. It does not restore unread: an item cleared while unread comes back as read, so look for it with `--include-read`.
 
 ### Sidebar Sections (requires session token)
 

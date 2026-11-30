@@ -2276,7 +2276,7 @@ slack activity unclear <key>...
 
 Returns cleared items to the inbox. It is the inverse of `activity clear`: an un-cleared item leaves `activity list --cleared` and appears under `activity list --include-read` again.
 
-Clearing an unread item marks it read. Whether un-clearing makes it unread again is not measured, so do not rely on the item returning to the default unread listing.
+Clearing an unread item marks it read. Un-clearing does not make it unread again: the item returns to the inbox as read, so it shows under `activity list --include-read`, not in the default unread listing.
 
 The command works as `activity clear` does, with the two states swapped. Slack answers ok to un-clearing a key that names nothing, so every key is found in the feed before the first write. Keys are parsed the same way. Each type's keys are looked up among the cleared items first, since that is where they are expected, then among the live items for any key still missing, with the same 50-row pages and 20-page cap.
 
