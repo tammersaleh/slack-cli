@@ -48,7 +48,7 @@ Form-encoded POST with `type`, `key`, `ts` (the item's `feed_ts`). `activity.arc
 - **A key that names no item also answers ok.** So does a malformed key. Slack does not validate `key` or `ts`.
 - A missing `type`, `key`, or `ts` is `invalid_args`. An unknown `type` is `invalid_arguments`.
 
-Not measured: clearing an unread item (whether it also marks it read), any type other than `at_user_group`, a bot token, and a non-Grid workspace.
+Not measured with the probe: a bot token and a non-Grid workspace. Clearing an unread item is under "Live verification".
 
 Other methods in the bundle, not wrapped: `activity.markRead`, `activity.markUnread`, `activity.mark`, `activity.markAllRead`, `activity.clearAll`, `activity.clearBefore`, `activity.getEntries`, `activity.views` and its writes.
 
@@ -94,5 +94,7 @@ Verified 2026-11-29 with the installed 6.1.0 on an Enterprise Grid org, desktop 
 - `activity clear` on one read `at_user_group` item printed `cleared`, and the item then appeared under `--cleared`. A second run printed `already_cleared`. The duplicate key in one command printed two `cleared` rows. The item was un-cleared afterwards through `activity.unarchive`.
 - A well-formed `at_user` key that names nothing printed `activity_lookup_incomplete`, because this account has more than 1,000 `at_user` items. `activity_not_found` was not seen live.
 
-Still unverified: clearing an unread item, clearing any type other than `at_user_group`, a bot token, and a non-Grid workspace.
+Clearing unread items, verified 2026-11-30 with 6.1.0: four unread items from one bot (two `at_user_group`, two `internal_channel_invite`) each printed `cleared`, left the unread listing, and appeared under `--cleared` with `is_unread:false`. So `activity.archive` also marks the item read.
+
+Still unverified: clearing types other than `at_user_group` and `internal_channel_invite`, a bot token, and a non-Grid workspace.
 

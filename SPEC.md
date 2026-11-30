@@ -2227,7 +2227,7 @@ Slack API: `activity.feed` (internal, undocumented)
 slack activity clear <key>...
 ```
 
-Clears items from the inbox, as the "Clear" action in Slack's Activity view does. A cleared item leaves `activity list` and appears under `activity list --cleared`.
+Clears items from the inbox, as the "Clear" action in Slack's Activity view does. A cleared item leaves `activity list` and appears under `activity list --cleared`. Clearing an unread item also marks it read, so it shows there with `is_unread:false`.
 
 Slack answers ok to clearing a key that names nothing, so the command finds every item in the feed before it writes:
 
