@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.2.1](https://github.com/tammersaleh/slack-cli/compare/v6.2.0...v6.2.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* state that activity unclear returns an item as read ([1b11f07](https://github.com/tammersaleh/slack-cli/commit/1b11f079fc82b70739b3992340b9b5d4b19ad959))
+
 ## [6.2.0](https://github.com/tammersaleh/slack-cli/compare/v6.1.0...v6.2.0) (2026-11-30)
 
 
