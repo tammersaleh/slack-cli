@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.2.0](https://github.com/tammersaleh/slack-cli/compare/v6.1.0...v6.2.0) (2026-11-30)
+
+
+### Features
+
+* add activity unclear ([4ff39d5](https://github.com/tammersaleh/slack-cli/commit/4ff39d54430fb1e455f3a1f451590e22da7bfc32))
+
 ## [6.1.0](https://github.com/tammersaleh/slack-cli/compare/v6.0.1...v6.1.0) (2026-11-29)
 
 
