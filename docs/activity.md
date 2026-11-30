@@ -58,7 +58,7 @@ Other methods in the bundle, not wrapped: `activity.markRead`, `activity.markUnr
 
 The type prefix is matched longest first, because `at_user` is a prefix of `at_user_group`.
 
-The lookup walks the live items first and the cleared items second, each in pages of 50 with a cap of 20 pages (`activityLookupMaxPages`). The cap exists because the feed is long and a key that does not exist would otherwise read all of it. A key not found after a capped walk is `activity_lookup_incomplete`, never `activity_not_found`, for the same reason `draft_lookup_incomplete` exists: "not found" would be a claim the lookup cannot back.
+For `activity clear` the lookup walks the live items first and the cleared items second, each in pages of 50 with a cap of 20 pages (`activityLookupMaxPages`). The cap exists because the feed is long and a key that does not exist would otherwise read all of it. A key not found after a capped walk is `activity_lookup_incomplete`, never `activity_not_found`, for the same reason `draft_lookup_incomplete` exists: "not found" would be a claim the lookup cannot back.
 
 A key found among the cleared items is `already_cleared` with no write. Sending the archive anyway, to cover another client un-clearing the item mid-command, was considered and rejected: no write is needed for the state the lookup saw.
 
@@ -98,3 +98,14 @@ Clearing unread items, verified 2026-11-30 with 6.1.0: four unread items from on
 
 Still unverified: clearing types other than `at_user_group` and `internal_channel_invite`, a bot token, and a non-Grid workspace.
 
+## activity unclear
+
+Added 2026-11-30. `activity.unarchive` was measured with the probe on 2026-11-29: form-encoded, the same `type`, `key`, and `ts` as `activity.archive`, answer `{ok:true}`, and the item is back in the default feed with `is_archived:false`. It answers ok for a key that names nothing, so `activity unclear` follows the same lookup-before-write rule.
+
+The two commands are one function, `runActivityOp`, driven by an `activityOp` that names the endpoint, the state the write applies to, and the status words. An item found in the other state gets no write and reports `already_cleared` or `not_cleared`.
+
+The lookup reads the state the write applies to first: live for clear, cleared for unclear. That is where a key is expected, so the usual run makes one walk per type. A key present in both states is reported in the first one read, so it gets the write. That case was not seen live.
+
+Not measured: whether `activity.unarchive` restores unread on an item that was unread before it was cleared. `activity.archive` marks such an item read. The command and its docs make no promise either way.
+
+`activity unclear` has not been run against Slack. Its behavior rests on the mock, whose `activity.unarchive` answers ok for any key and moves a cleared item back to the live set only when the key names one. `TestActivityUnclear_NotFoundMakesNoWrite` asserts on the recorded calls and was mutation-checked 2026-11-30.

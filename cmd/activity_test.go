@@ -28,23 +28,27 @@ import (
 // which is the behavior the clear command has to defend against. A key that
 // does name a live item moves it to the cleared set.
 type activityMock struct {
-	mu       sync.Mutex
-	live     []map[string]any
-	cleared  []map[string]any
-	feeds    []url.Values
-	archives []url.Values
+	mu         sync.Mutex
+	live       []map[string]any
+	cleared    []map[string]any
+	feeds      []url.Values
+	archives   []url.Values
+	unarchives []url.Values
 
 	// feedErr, when set, is called for each feed request with its 1-based
 	// ordinal and may return a Slack error code to answer with.
 	feedErr func(n int, form url.Values) string
 	// archiveErr is the same for activity.archive.
 	archiveErr func(n int, form url.Values) string
+	// unarchiveErr is the same for activity.unarchive.
+	unarchiveErr func(n int, form url.Values) string
 }
 
 func (m *activityMock) mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/activity.feed", m.feed)
 	mux.HandleFunc("/api/activity.archive", m.archive)
+	mux.HandleFunc("/api/activity.unarchive", m.unarchive)
 	return mux
 }
 
@@ -154,6 +158,43 @@ func (m *activityMock) archive(w http.ResponseWriter, r *http.Request) {
 	}
 	// Slack answers ok whether or not the key named anything.
 	writeJSON(w, map[string]any{"ok": true, "undo_key": 1})
+}
+
+// unarchive mirrors archive: ok for any key, and a key that names a cleared
+// item moves it back to the live set.
+func (m *activityMock) unarchive(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	form := cloneForm(r.PostForm)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.unarchives = append(m.unarchives, form)
+
+	if m.unarchiveErr != nil {
+		if code := m.unarchiveErr(len(m.unarchives), form); code != "" {
+			slackErr(w, code)
+			return
+		}
+	}
+	if form.Get("type") == "" || form.Get("key") == "" || form.Get("ts") == "" {
+		slackErr(w, "invalid_args")
+		return
+	}
+	for i, it := range m.cleared {
+		if it["key"] == form.Get("key") {
+			it["is_archived"] = false
+			m.live = append(m.live, it)
+			m.cleared = append(m.cleared[:i:i], m.cleared[i+1:]...)
+			break
+		}
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+func (m *activityMock) unarchiveLog() []url.Values {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]url.Values(nil), m.unarchives...)
 }
 
 func cloneForm(v url.Values) url.Values {
@@ -738,11 +779,17 @@ func TestActivityClear_NotFoundMakesNoArchiveCall(t *testing.T) {
 	if _, has := rows[0]["status"]; has {
 		t.Errorf("row = %v, an error row must carry no status", rows[0])
 	}
+	if hint, _ := rows[0]["hint"].(string); !strings.Contains(hint, "slack activity list --include-read") {
+		t.Errorf("hint = %q, want it to point at 'activity list --include-read'", hint)
+	}
 	if meta["error_count"] != float64(1) || meta["has_more"] != false {
 		t.Errorf("trailer = %v, want error_count 1", meta)
 	}
 	if calls := m.archiveLog(); len(calls) != 0 {
 		t.Errorf("activity.archive calls = %v, want none for a key the lookup did not find", calls)
+	}
+	if calls := m.unarchiveLog(); len(calls) != 0 {
+		t.Errorf("activity.unarchive calls = %v, want none from clear", calls)
 	}
 }
 
@@ -1115,9 +1162,12 @@ func TestActivity_FeedRateLimitIsRetried(t *testing.T) {
 	for _, args := range [][]string{
 		{"activity", "list"},
 		{"activity", "clear", "at_user-C01ABC-1709251200.000000"},
+		{"activity", "unclear", "at_user-C01ABC-1709251200.000000"},
 	} {
 		t.Run(args[1], func(t *testing.T) {
-			m := &activityMock{live: mentionFixture(1)}
+			// The key is in both sets, so each command finds it on its first
+			// walk: clear among the live items, unclear among the cleared.
+			m := &activityMock{live: mentionFixture(1), cleared: mentionFixture(1)}
 			out, err := runWithMockSession(t, rateLimitFirst("/api/activity.feed", m.mux()), args...)
 			if err != nil {
 				t.Fatal(err)
@@ -1239,5 +1289,376 @@ func TestActivityClear_FirstArchiveFailureAbortsWithNoRows(t *testing.T) {
 	}
 	if n := len(m.archiveLog()); n != 1 {
 		t.Errorf("archive calls = %d, want 1 (nothing after the failure)", n)
+	}
+}
+
+// --- activity unclear ---
+
+// assertNoActivityWrites fails when the command sent any archive or unarchive call.
+func assertNoActivityWrites(t *testing.T, m *activityMock) {
+	t.Helper()
+	if calls := m.archiveLog(); len(calls) != 0 {
+		t.Errorf("activity.archive calls = %v, want none", calls)
+	}
+	if calls := m.unarchiveLog(); len(calls) != 0 {
+		t.Errorf("activity.unarchive calls = %v, want none", calls)
+	}
+}
+
+func TestActivityUnclear_FoundCleared(t *testing.T) {
+	m := &activityMock{cleared: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000009", false),
+	}}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-1.000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, meta := rowsAndMeta(t, out)
+	want := []map[string]any{{"key": "at_user-C01ABC-1.000001", "status": "uncleared"}}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows = %v, want %v", rows, want)
+	}
+	if meta["has_more"] != false || meta["error_count"] != nil {
+		t.Errorf("trailer = %v, want a clean one", meta)
+	}
+
+	unarchives := m.unarchiveLog()
+	if len(unarchives) != 1 {
+		t.Fatalf("activity.unarchive calls = %d, want 1", len(unarchives))
+	}
+	// ts is the item's feed_ts, not the timestamp inside the key.
+	assertArchive(t, unarchives[0], "at_user", "at_user-C01ABC-1.000001", "1.000009")
+	if calls := m.archiveLog(); len(calls) != 0 {
+		t.Errorf("activity.archive calls = %v, want none from unclear", calls)
+	}
+
+	// The cleared set is the expected place, so it is read first and the live
+	// feed is never asked.
+	feeds := m.feedLog()
+	if len(feeds) != 1 {
+		t.Fatalf("activity.feed calls = %d, want 1", len(feeds))
+	}
+	wantFeed := url.Values{
+		"mode":              {"chrono_v1"},
+		"is_activity_inbox": {"true"},
+		"limit":             {"50"},
+		"types":             {"at_user"},
+		"archive_only":      {"true"},
+	}
+	if !reflect.DeepEqual(feeds[0], wantFeed) {
+		t.Errorf("lookup request = %v\nwant             %v", feeds[0], wantFeed)
+	}
+}
+
+func TestActivityUnclear_FoundLiveMakesNoWrite(t *testing.T) {
+	m := &activityMock{live: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000001", true),
+	}}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-1.000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := rowsAndMeta(t, out)
+	want := []map[string]any{{"key": "at_user-C01ABC-1.000001", "status": "not_cleared"}}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows = %v, want %v", rows, want)
+	}
+	assertNoActivityWrites(t, m)
+	feeds := m.feedLog()
+	if len(feeds) != 2 || feeds[0].Get("archive_only") != "true" || feeds[1].Get("archive_only") != "" {
+		t.Errorf("lookups = %v, want the cleared feed then the live feed", feeds)
+	}
+	// The live lookup must see read and unread items alike.
+	if len(feeds) == 2 && feeds[1].Get("unread_only") != "" {
+		t.Errorf("live lookup sent unread_only: %v", feeds[1])
+	}
+}
+
+// Slack answers ok to an unarchive of a key that names nothing, so a key the
+// lookup did not find must never reach activity.unarchive.
+func TestActivityUnclear_NotFoundMakesNoWrite(t *testing.T) {
+	m := &activityMock{cleared: mentionFixture(3), live: mentionFixture(3)}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-9.000009")
+	assertExitError(t, err)
+
+	rows, meta := rowsAndMeta(t, out)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1:\n%s", len(rows), out)
+	}
+	if rows[0]["key"] != "at_user-C01ABC-9.000009" || rows[0]["error"] != "activity_not_found" {
+		t.Errorf("row = %v, want an activity_not_found row for the key", rows[0])
+	}
+	if _, has := rows[0]["status"]; has {
+		t.Errorf("row = %v, an error row must carry no status", rows[0])
+	}
+	if hint, _ := rows[0]["hint"].(string); !strings.Contains(hint, "--cleared") {
+		t.Errorf("hint = %q, want it to point at 'activity list --cleared'", hint)
+	}
+	if meta["error_count"] != float64(1) || meta["has_more"] != false {
+		t.Errorf("trailer = %v, want error_count 1", meta)
+	}
+	assertNoActivityWrites(t, m)
+}
+
+func TestActivityUnclear_MalformedKeyMakesNoRequest(t *testing.T) {
+	m := &activityMock{cleared: mentionFixture(1)}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-1709251200.000000", "nonsense")
+	assertInvalidInput(t, err, "nonsense")
+	if out != "" {
+		t.Errorf("stdout = %q, want empty", out)
+	}
+	if n := len(m.feedLog()); n != 0 {
+		t.Errorf("feed requests = %d, want 0", n)
+	}
+	assertNoActivityWrites(t, m)
+}
+
+func TestActivityUnclear_CappedWalkIsIncompleteNotNotFound(t *testing.T) {
+	t.Run("cleared walk capped", func(t *testing.T) {
+		m := &activityMock{cleared: mentionFixture(1001)}
+		out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-9.000009")
+		assertExitError(t, err)
+		rows, meta := rowsAndMeta(t, out)
+		if len(rows) != 1 || rows[0]["error"] != "activity_lookup_incomplete" {
+			t.Fatalf("rows = %v, want one activity_lookup_incomplete row", rows)
+		}
+		if hint, _ := rows[0]["hint"].(string); !strings.Contains(hint, "slack activity list --cleared --type at_user") {
+			t.Errorf("hint = %q, want it to point at the cleared listing for the type", hint)
+		}
+		if meta["error_count"] != float64(1) {
+			t.Errorf("trailer = %v, want error_count 1", meta)
+		}
+		assertNoActivityWrites(t, m)
+	})
+
+	t.Run("live walk capped", func(t *testing.T) {
+		m := &activityMock{live: mentionFixture(1001)}
+		out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-9.000009")
+		assertExitError(t, err)
+		rows, _ := rowsAndMeta(t, out)
+		if len(rows) != 1 || rows[0]["error"] != "activity_lookup_incomplete" {
+			t.Fatalf("rows = %v, want one activity_lookup_incomplete row", rows)
+		}
+		assertNoActivityWrites(t, m)
+	})
+
+	t.Run("capped cleared walk still finds a live key", func(t *testing.T) {
+		m := &activityMock{
+			cleared: mentionFixture(1001),
+			live:    []map[string]any{mentionItem("at_user-C01ABC-9.000009", "9.000009", false)},
+		}
+		out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-9.000009")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, _ := rowsAndMeta(t, out)
+		if len(rows) != 1 || rows[0]["status"] != "not_cleared" {
+			t.Fatalf("rows = %v, want one not_cleared row", rows)
+		}
+		assertNoActivityWrites(t, m)
+	})
+}
+
+func TestActivityUnclear_MixedKeysPrintInInputOrder(t *testing.T) {
+	m := &activityMock{
+		cleared: []map[string]any{
+			mentionItem("at_user-C01ABC-1.000001", "1.000001", false),
+			activityItem("dm-D01ABC", "dm", "1.000002", false, nil),
+		},
+		live: []map[string]any{
+			activityItem("dm-D02DEF", "dm", "1.000003", true, nil),
+		},
+	}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear",
+		"dm-D01ABC", "at_user-C01ABC-9.000009", "dm-D02DEF", "at_user-C01ABC-1.000001")
+	assertExitError(t, err)
+
+	rows, meta := rowsAndMeta(t, out)
+	want := []map[string]any{
+		{"key": "dm-D01ABC", "status": "uncleared"},
+		{"key": "at_user-C01ABC-9.000009", "error": "activity_not_found"},
+		{"key": "dm-D02DEF", "status": "not_cleared"},
+		{"key": "at_user-C01ABC-1.000001", "status": "uncleared"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %v, want %d rows", rows, len(want))
+	}
+	for i, w := range want {
+		for k, v := range w {
+			if rows[i][k] != v {
+				t.Errorf("row %d = %v, want %s=%v", i, rows[i], k, v)
+			}
+		}
+	}
+	if meta["error_count"] != float64(1) {
+		t.Errorf("trailer = %v, want error_count 1", meta)
+	}
+	unarchives := m.unarchiveLog()
+	if len(unarchives) != 2 {
+		t.Fatalf("unarchive calls = %d, want 2", len(unarchives))
+	}
+	assertArchive(t, unarchives[0], "dm", "dm-D01ABC", "1.000002")
+	assertArchive(t, unarchives[1], "at_user", "at_user-C01ABC-1.000001", "1.000001")
+	if calls := m.archiveLog(); len(calls) != 0 {
+		t.Errorf("activity.archive calls = %v, want none", calls)
+	}
+}
+
+// A key present in both sets is found where unclear looks first, among the
+// cleared items, and the live walk must not overwrite it to not_cleared.
+func TestActivityUnclear_ClearedWinsOverLive(t *testing.T) {
+	m := &activityMock{
+		cleared: []map[string]any{mentionItem("at_user-C01ABC-1.000001", "1.000001", false)},
+		live: []map[string]any{
+			mentionItem("at_user-C01ABC-1.000001", "1.000009", false),
+			mentionItem("at_user-C01ABC-1.000002", "1.000002", false),
+		},
+	}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear",
+		"at_user-C01ABC-1.000002", "at_user-C01ABC-1.000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := rowsAndMeta(t, out)
+	if len(rows) != 2 || rows[0]["status"] != "not_cleared" || rows[1]["status"] != "uncleared" {
+		t.Fatalf("rows = %v, want not_cleared then uncleared", rows)
+	}
+	unarchives := m.unarchiveLog()
+	if len(unarchives) != 1 {
+		t.Fatalf("unarchive calls = %d, want 1", len(unarchives))
+	}
+	assertArchive(t, unarchives[0], "at_user", "at_user-C01ABC-1.000001", "1.000001")
+}
+
+func TestActivityUnclear_FailedLookupMakesNoWrite(t *testing.T) {
+	m := &activityMock{cleared: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000001", false),
+		activityItem("dm-D01ABC", "dm", "1.000002", false, nil),
+	}}
+	m.feedErr = func(_ int, form url.Values) string {
+		if form.Get("types") == "dm" {
+			return "fatal_error"
+		}
+		return ""
+	}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear", "at_user-C01ABC-1.000001", "dm-D01ABC")
+	meta := assertFatalAbort(t, err, out, "fatal_error", output.ExitGeneral, 0)
+	if _, has := meta["error_count"]; has {
+		t.Errorf("trailer = %v, want no error_count", meta)
+	}
+	assertNoActivityWrites(t, m)
+}
+
+func TestActivityUnclear_FirstWriteFailureAbortsWithNoRows(t *testing.T) {
+	m := &activityMock{cleared: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000001", false),
+		mentionItem("at_user-C01ABC-1.000002", "1.000002", false),
+	}}
+	m.unarchiveErr = func(int, url.Values) string { return "invalid_arguments" }
+
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear",
+		"at_user-C01ABC-1.000001", "at_user-C01ABC-1.000002")
+	meta := assertFatalAbort(t, err, out, "invalid_arguments", output.ExitGeneral, 0)
+	if _, has := meta["error_count"]; has {
+		t.Errorf("trailer = %v, want no error_count", meta)
+	}
+	if n := len(m.unarchiveLog()); n != 1 {
+		t.Errorf("unarchive calls = %d, want 1 (nothing after the failure)", n)
+	}
+}
+
+func TestActivityUnclear_LaterWriteFailureKeepsRowsAndErrorCount(t *testing.T) {
+	m := &activityMock{cleared: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000001", false),
+		mentionItem("at_user-C01ABC-1.000002", "1.000002", false),
+	}}
+	m.unarchiveErr = func(n int, _ url.Values) string {
+		if n == 2 {
+			return "invalid_arguments"
+		}
+		return ""
+	}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear",
+		"at_user-C01ABC-9.000009", "at_user-C01ABC-1.000001", "at_user-C01ABC-1.000002")
+	meta := assertFatalAbort(t, err, out, "invalid_arguments", output.ExitGeneral, 2)
+	if meta["error_count"] != float64(1) {
+		t.Errorf("trailer = %v, want error_count 1 for the not-found row", meta)
+	}
+	rows, _ := rowsAndMeta(t, out)
+	if rows[0]["error"] != "activity_not_found" || rows[1]["status"] != "uncleared" {
+		t.Errorf("rows = %v, want the not-found row then the first uncleared row", rows)
+	}
+}
+
+func TestActivityUnclear_DuplicateKeyMakesOneWrite(t *testing.T) {
+	m := &activityMock{cleared: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000001", false),
+	}}
+	out, err := runWithMockSession(t, m.mux(), "activity", "unclear",
+		"at_user-C01ABC-1.000001", "at_user-C01ABC-1.000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := rowsAndMeta(t, out)
+	want := []map[string]any{
+		{"key": "at_user-C01ABC-1.000001", "status": "uncleared"},
+		{"key": "at_user-C01ABC-1.000001", "status": "uncleared"},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows = %v, want %v", rows, want)
+	}
+	if n := len(m.unarchiveLog()); n != 1 {
+		t.Errorf("unarchive calls = %d, want 1", n)
+	}
+	if n := len(m.feedLog()); n != 1 {
+		t.Errorf("feed calls = %d, want 1", n)
+	}
+}
+
+func TestActivityUnclear_WriteRateLimitIsRetried(t *testing.T) {
+	m := &activityMock{cleared: []map[string]any{
+		mentionItem("at_user-C01ABC-1.000001", "1.000001", false),
+	}}
+	out, err := runWithMockSession(t, rateLimitFirst("/api/activity.unarchive", m.mux()), "activity", "unclear", "at_user-C01ABC-1.000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := rowsAndMeta(t, out)
+	if len(rows) != 1 || rows[0]["status"] != "uncleared" {
+		t.Errorf("rows = %v, want one uncleared row after the retry", rows)
+	}
+}
+
+func TestActivityUnclear_SessionTokenRequired(t *testing.T) {
+	m := &activityMock{}
+	_, err := runWithMock(t, m.mux(), "activity", "unclear", "dm-D01ABC")
+	var oErr *output.Error
+	if !errors.As(err, &oErr) || oErr.Err != "session_token_required" {
+		t.Fatalf("err = %v, want session_token_required", err)
+	}
+}
+
+// clear then unclear returns the item to the live feed.
+func TestActivity_ClearThenUnclearRoundTrip(t *testing.T) {
+	m := &activityMock{live: []map[string]any{mentionItem("at_user-C01ABC-1.000001", "1.000001", false)}}
+	srv := m.mux()
+	if _, err := runWithMockSession(t, srv, "activity", "clear", "at_user-C01ABC-1.000001"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runWithMockSession(t, srv, "activity", "unclear", "at_user-C01ABC-1.000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := rowsAndMeta(t, out)
+	if len(rows) != 1 || rows[0]["status"] != "uncleared" {
+		t.Fatalf("rows = %v, want one uncleared row", rows)
+	}
+	out, err = runWithMockSession(t, srv, "activity", "list", "--include-read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, _ := savedRows(t, out)
+	if len(listed) != 1 || listed[0]["is_cleared"] != false {
+		t.Errorf("list = %v, want the item back and not cleared", listed)
 	}
 }

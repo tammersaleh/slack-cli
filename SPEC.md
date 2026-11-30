@@ -531,7 +531,7 @@ Requests that go through the shared retry are attempted up to 5 times: every pag
 {"error":"rate_limited","detail":"Rate limited after 5 attempts on conversations.history","endpoint":"conversations.history"}
 ```
 
-The internal API methods (`saved.*`, `activity.*`, `users.channelSections.*`, `drafts.*`, `lists.*`, `client.counts`, `admin.roles.entity.listAssignments`) follow the same rules, and a 429 that carries no `Retry-After` still counts as a rate limit. The internal calls retried are the paginated ones (`saved list`, `activity list`, `list records`, `list find`), the reads (`activity.feed` for the `activity clear` lookup, `users.channelSections.list`, `saved.list` for `saved counts`, `client.counts`, `admin.roles.entity.listAssignments`, `files.info` for lists, `drafts.list`, `lists.records.info`), and three writes that set state and so are safe to repeat: `users.channelSections.set` (`section rename`/`emoji`), `users.channelSections.channels.bulkUpdate` (`section move`), and `activity.archive` (`activity clear`). `section channels` and `section find` also retry each `conversations.info` name lookup.
+The internal API methods (`saved.*`, `activity.*`, `users.channelSections.*`, `drafts.*`, `lists.*`, `client.counts`, `admin.roles.entity.listAssignments`) follow the same rules, and a 429 that carries no `Retry-After` still counts as a rate limit. The internal calls retried are the paginated ones (`saved list`, `activity list`, `list records`, `list find`), the reads (`activity.feed` for the `activity clear` and `activity unclear` lookups, `users.channelSections.list`, `saved.list` for `saved counts`, `client.counts`, `admin.roles.entity.listAssignments`, `files.info` for lists, `drafts.list`, `lists.records.info`), and four writes that set state and so are safe to repeat: `users.channelSections.set` (`section rename`/`emoji`), `users.channelSections.channels.bulkUpdate` (`section move`), `activity.archive` (`activity clear`), and `activity.unarchive` (`activity unclear`). `section channels` and `section find` also retry each `conversations.info` name lookup.
 
 Other single-shot calls are not retried: `conversations.create` (`channel create`), every `drafts.*` write, `users.channelSections.create`, every `lists.*` write, and the public calls outside the list above. Repeating a create could create twice. A rate limit on one of them is reported at once, with the wait Slack asked for in `detail` when it sent one:
 
@@ -2158,7 +2158,7 @@ Slack API: `team.info`
 
 ### activity
 
-Slack's Activity inbox. Uses the internal `activity.feed` and `activity.archive` APIs. Requires `xoxc-` session token, which on Enterprise Grid is the org (`E`-prefix) one.
+Slack's Activity inbox. Uses the internal `activity.feed`, `activity.archive`, and `activity.unarchive` APIs. Requires `xoxc-` session token, which on Enterprise Grid is the org (`E`-prefix) one.
 
 #### slack activity list
 
@@ -2190,7 +2190,7 @@ $ slack activity list --limit=3
 
 Every row has:
 
-- `key` - the item's id. Pass it to `activity clear`. It starts with the type.
+- `key` - the item's id. Pass it to `activity clear` or `activity unclear`. It starts with the type.
 - `type` - the item type.
 - `ts` - when the item entered the feed (Slack's `feed_ts`).
 - `is_unread`, `is_cleared`.
@@ -2258,7 +2258,7 @@ Any failed request is fatal, whichever key or type it was for. A failed lookup p
 
 `activity.archive` sets state and is safe to repeat, so a rate limit on it is retried.
 
-There is no command to undo a clear.
+`activity unclear` reverses a clear.
 
 Errors:
 
@@ -2267,6 +2267,42 @@ Errors:
 - `invalid_input` (exit 1): A key that does not start with a known type.
 
 Slack API: `activity.feed`, `activity.archive` (internal, undocumented)
+
+#### slack activity unclear
+
+```
+slack activity unclear <key>...
+```
+
+Returns cleared items to the inbox. It is the inverse of `activity clear`: an un-cleared item leaves `activity list --cleared` and appears under `activity list --include-read` again.
+
+Clearing an unread item marks it read. Whether un-clearing makes it unread again is not measured, so do not rely on the item returning to the default unread listing.
+
+The command works as `activity clear` does, with the two states swapped. Slack answers ok to un-clearing a key that names nothing, so every key is found in the feed before the first write. Keys are parsed the same way. Each type's keys are looked up among the cleared items first, since that is where they are expected, then among the live items for any key still missing, with the same 50-row pages and 20-page cap.
+
+```
+$ slack activity unclear at_user-C01ABC-1709251200.000100 dm-D01ABC thread_v2-C02DEF-1709164800.000050
+{"key":"at_user-C01ABC-1709251200.000100","status":"uncleared"}
+{"key":"dm-D01ABC","status":"not_cleared"}
+{"key":"thread_v2-C02DEF-1709164800.000050","error":"activity_not_found","detail":"no thread_v2 item with this key, live or cleared","hint":"Run 'slack activity list --cleared' for current keys."}
+{"_meta":{"has_more":false,"error_count":1}}
+```
+
+- `status: "uncleared"` - the item was cleared and this run returned it (`activity.unarchive` with the item's type, key, and feed timestamp).
+- `status: "not_cleared"` - the item was found live. No write is made.
+- `error: "activity_not_found"` and `error: "activity_lookup_incomplete"` - as for `activity clear`. No write is made.
+
+A key that is somehow in both states is treated as cleared and gets the write.
+
+Error rows, the exit code, duplicate keys, and fatal failures follow `activity clear`: any failed lookup or `activity.unarchive` call ends stdout with `{"_meta":{"has_more":true,"error":"<code>"}}`, and the same command can be rerun. `activity.unarchive` sets state and is safe to repeat, so a rate limit on it is retried.
+
+Errors:
+
+- `not_authed` (exit 2): No session token (requires xoxc-).
+- `session_token_required` (exit 2): Bot/user token provided.
+- `invalid_input` (exit 1): A key that does not start with a known type.
+
+Slack API: `activity.feed`, `activity.unarchive` (internal, undocumented)
 
 ### saved (Phase 2)
 
@@ -3207,7 +3243,7 @@ Credentials are stored in `slack-cli/credentials.json` inside the user config di
 ### Phase 3: Advanced
 
 - `draft create`, `draft list`, `draft update`, `draft delete` (internal `drafts.*` API)
-- `activity list`, `activity clear` (internal `activity.*` API)
+- `activity list`, `activity clear`, `activity unclear` (internal `activity.*` API)
 - `channel mark` (mark as read)
 - `auth switch` (multi-workspace)
 

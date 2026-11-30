@@ -44,6 +44,7 @@ func TestSkill_Frontmatter(t *testing.T) {
 		"slack saved list",
 		"slack activity list",
 		"slack activity clear",
+		"slack activity unclear",
 		"slack section list",
 		"slack section rename",
 		"slack section emoji",

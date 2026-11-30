@@ -6,8 +6,8 @@ Slack CLI for agent/automation use. Go, kong, slack-go/slack. JSONL output,
 OAuth + Desktop auth, bot and session (`xoxc-`) tokens, public and
 undocumented internal APIs. Mostly reads; the writes are channel creation and
 membership (`channel create`/`invite`/`kick`), drafts (including uploading a
-file to attach to one), sidebar sections, Slack Lists, and clearing Activity
-items, and it never posts a message.
+file to attach to one), sidebar sections, Slack Lists, and clearing and un-clearing
+Activity items, and it never posts a message.
 
 ## Design constraint: no message sending
 
@@ -65,6 +65,7 @@ Key endpoints:
 - `client.counts` - get all channels the user is in (Enterprise Grid safe)
 - `activity.feed` - Activity inbox items (form body; `mode=chrono_v1`, `is_activity_inbox=true`, `types` required, `limit` 1-50, `cursor`, `unread_only`, `archive_only`)
 - `activity.archive` - clear an Activity item (`type`, `key`, `ts` = the item's `feed_ts`; answers ok for a key that names nothing)
+- `activity.unarchive` - return a cleared Activity item to the inbox (same three fields, same ok for a key that names nothing)
 - `users.channelSections.list` - list sidebar sections
 - `users.channelSections.create` - create a sidebar section (requires an `emoji` param, empty is fine)
 - `users.channelSections.set` - rename a section / set its emoji (omitted keys are cleared)
@@ -359,7 +360,7 @@ the rule was broken. Finish the workflow, then report what shipped.
 ```
 cmd/
   root.go        # CLI struct, global flags, NewPrinter/NewClient/NewResolver
-  activity.go    # activity list/clear (internal API)
+  activity.go    # activity list/clear/unclear (internal API)
   auth.go        # auth login/logout/status
   bookmark.go    # bookmark list
   cache.go       # cache info/clear
@@ -608,9 +609,9 @@ Details are in `docs/lists.md` and `docs/lists-plan.md`.
 
 ### Activity
 
-- `activity list` and `activity clear` (cmd/activity.go) use the session client only, form-encoded, with no two-client split. Every `activity.feed` request sends `mode=chrono_v1`, `is_activity_inbox=true`, and `types`. The default `types` is the `activityTypes` slice, which is also what `--type` and the key parser validate against.
-- `activity.archive` answers ok for a key that names nothing. `activity clear` looks every key up in the feed before the first write (`lookupActivity`), archives only a key found live, and never sends an archive for a key the lookup missed. A walk that stops at `activityLookupMaxPages` makes a miss `activity_lookup_incomplete`, never `activity_not_found`.
-- Every failed lookup or archive call aborts through `abortWithTrailer`. No archive error marks a row. `activity.archive` rides `RetryInternalForm` because it sets state.
+- `activity list`, `activity clear`, and `activity unclear` (cmd/activity.go) use the session client only, form-encoded, with no two-client split. Every `activity.feed` request sends `mode=chrono_v1`, `is_activity_inbox=true`, and `types`. The default `types` is the `activityTypes` slice, which is also what `--type` and the key parser validate against.
+- `activity.archive` and `activity.unarchive` answer ok for a key that names nothing. `activity clear` and `activity unclear` are one function, `runActivityOp`, parameterized by an `activityOp`. It looks every key up in the feed before the first write (`lookupActivity`), writes only a key found in the state the op applies to, and never sends a write for a key the lookup missed. The lookup reads that state first. A walk that stops at `activityLookupMaxPages` makes a miss `activity_lookup_incomplete`, never `activity_not_found`.
+- Every failed lookup or write aborts through `abortWithTrailer`. No write error marks a row. Both writes ride `RetryInternalForm` because they set state.
 - `activityRow` cannot fail a page. A type with no extractor, or a field of the wrong shape, prints the base fields.
 
 Details are in `docs/activity.md`.

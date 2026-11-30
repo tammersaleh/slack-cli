@@ -14,14 +14,16 @@ import (
 	"github.com/tammersaleh/slack-cli/internal/output"
 )
 
-// The Activity inbox: `activity list` reads the internal activity.feed and
-// `activity clear` writes activity.archive, the client's "Clear". Both are
-// form-encoded and ride the session client. docs/activity.md has the
-// measurements behind everything here.
+// The Activity inbox: `activity list` reads the internal activity.feed,
+// `activity clear` writes activity.archive, the client's "Clear", and
+// `activity unclear` writes activity.unarchive. All are form-encoded and ride
+// the session client. docs/activity.md has the measurements behind everything
+// here.
 
 type ActivityCmd struct {
-	List  ActivityListCmd  `cmd:"" help:"List Activity items, unread only by default."`
-	Clear ActivityClearCmd `cmd:"" help:"Clear Activity items by key."`
+	List    ActivityListCmd    `cmd:"" help:"List Activity items, unread only by default."`
+	Clear   ActivityClearCmd   `cmd:"" help:"Clear Activity items by key."`
+	Unclear ActivityUnclearCmd `cmd:"" help:"Return cleared Activity items to the inbox."`
 }
 
 type ActivityListCmd struct {
@@ -40,7 +42,7 @@ item has. user_id is the message author, the reactor, or the inviter,
 depending on type. The feed carries no message text: read it with
 'slack message get <channel_id> <message_ts>'.
 
-Pass a row's key to 'slack activity clear'.
+Pass a row's key to 'slack activity clear' or 'slack activity unclear'.
 
 Types: ` + strings.Join(activityTypes, ", ")
 }
@@ -63,20 +65,74 @@ before this run. A key the feed does not hold is an "activity_not_found"
 error row. A key not seen within the newest ` + strconv.Itoa(activityLookupMaxPages*activityFeedMaxLimit) + ` items of its type is
 "activity_lookup_incomplete". Either exits 1 after the other keys are
 cleared. Any Slack failure aborts the run, and the trailer reads
-has_more:true with the code. Rerun the same command to finish.`
+has_more:true with the code. Rerun the same command to finish.
+
+'slack activity unclear' reverses a clear.`
+}
+
+type ActivityUnclearCmd struct {
+	Keys []string `arg:"" required:"" name:"key" help:"Item keys, as 'activity list --cleared' prints them."`
+}
+
+func (ActivityUnclearCmd) Help() string {
+	return `Returns each cleared item to the Activity inbox. The inverse of
+'slack activity clear'.
+
+Every key is looked up in the feed before the first write, because Slack
+answers ok to un-clearing a key that names nothing. One row per key, in
+input order:
+
+  {"key":"at_user-C01ABC-1709251200.000100","status":"uncleared"}
+
+status is "uncleared", or "not_cleared" for an item that was already in
+the inbox. Error rows and aborts are the same as for 'slack activity
+clear'. Clearing an unread item marks it read. Whether un-clearing makes
+it unread again is not measured.`
 }
 
 const (
 	// activityFeedMaxLimit is the largest page activity.feed serves. Above it
 	// the endpoint answers invalid_arguments.
 	activityFeedMaxLimit = 50
-	// activityLookupMaxPages bounds each walk `activity clear` makes to find
-	// its keys. The feed is long (12 pages of 50 covered 9 days), so an
-	// unbounded walk for a key that does not exist would read all of it.
+	// activityLookupMaxPages bounds each walk `activity clear` and `activity
+	// unclear` make to find their keys. The feed is long (12 pages of 50
+	// covered 9 days), so an unbounded walk for a key that does not exist
+	// would read all of it.
 	activityLookupMaxPages = 20
+)
 
-	activityStatusCleared        = "cleared"
-	activityStatusAlreadyCleared = "already_cleared"
+// activityOp is one of the two state writes, clear and unclear. They differ
+// only in the endpoint, the state an item must be in to need the write, and
+// the words they report, so both commands run through runActivityOp.
+type activityOp struct {
+	endpoint string
+	// fromCleared is the state the write applies to: unclear writes a cleared
+	// item, clear writes a live one. An item found in the other state already
+	// is what was asked for and gets no write. It is also where the lookup
+	// reads first, since that is where a key is expected.
+	fromCleared bool
+	// done is the status for a write this run made, already the status for
+	// an item that needed none.
+	done, already string
+	// listCmd is the listing a missing key's hint points at.
+	listCmd string
+}
+
+var (
+	activityClearOp = activityOp{
+		endpoint:    "activity.archive",
+		fromCleared: false,
+		done:        "cleared",
+		already:     "already_cleared",
+		listCmd:     "slack activity list --include-read",
+	}
+	activityUnclearOp = activityOp{
+		endpoint:    "activity.unarchive",
+		fromCleared: true,
+		done:        "uncleared",
+		already:     "not_cleared",
+		listCmd:     "slack activity list --cleared",
+	}
 )
 
 // activityTypes are the item types activity.feed accepts, in the order the
@@ -419,14 +475,16 @@ type activityLookup struct {
 	capped map[string]bool
 }
 
-// lookupActivity finds every key in the feed, one walk per type over the live
-// items and a second over the cleared ones for whatever the first missed.
-// keysByType maps a type to its keys, and types gives the order to walk in.
-// Any failed request is returned raw, and the caller must not write.
-func lookupActivity(ctx context.Context, client *api.Client, types []string, keysByType map[string][]string) (*activityLookup, error) {
+// lookupActivity finds every key in the feed. Per type it makes one walk over
+// the items in the state named by clearedFirst (cleared or live), then a
+// second over the other state for whatever the first missed. A key present in
+// both is reported in the first state. keysByType maps a type to its keys, and
+// types gives the order to walk in. Any failed request is returned raw, and
+// the caller must not write.
+func lookupActivity(ctx context.Context, client *api.Client, types []string, keysByType map[string][]string, clearedFirst bool) (*activityLookup, error) {
 	l := &activityLookup{found: map[string]activityFound{}, capped: map[string]bool{}}
 	for _, typ := range types {
-		for _, cleared := range []bool{false, true} {
+		for _, cleared := range []bool{clearedFirst, !clearedFirst} {
 			missing := map[string]bool{}
 			for _, k := range keysByType[typ] {
 				if _, ok := l.found[k]; !ok {
@@ -473,12 +531,20 @@ func (l *activityLookup) walk(ctx context.Context, client *api.Client, typ strin
 }
 
 func (c *ActivityClearCmd) Run(cli *CLI) error {
+	return runActivityOp(cli, c.Keys, activityClearOp)
+}
+
+func (c *ActivityUnclearCmd) Run(cli *CLI) error {
+	return runActivityOp(cli, c.Keys, activityUnclearOp)
+}
+
+func runActivityOp(cli *CLI, keys []string, op activityOp) error {
 	// Parse every key before any request. The type is both the feed filter
-	// for the lookup and a required archive parameter.
-	keyType := make(map[string]string, len(c.Keys))
+	// for the lookup and a required parameter of the write.
+	keyType := make(map[string]string, len(keys))
 	keysByType := map[string][]string{}
 	var types []string
-	for _, key := range c.Keys {
+	for _, key := range keys {
 		if _, seen := keyType[key]; seen {
 			continue
 		}
@@ -488,7 +554,7 @@ func (c *ActivityClearCmd) Run(cli *CLI) error {
 				Err:    "invalid_input",
 				Input:  key,
 				Detail: fmt.Sprintf("%q is not an activity key: a key starts with its item type, as in at_user-C01ABC-1709251200.000100", key),
-				Hint:   "Copy the key from 'slack activity list'.",
+				Hint:   "Copy the key from '" + op.listCmd + "'.",
 				Code:   output.ExitGeneral,
 			}
 		}
@@ -507,10 +573,10 @@ func (c *ActivityClearCmd) Run(cli *CLI) error {
 	ctx, cancel := cli.Context()
 	defer cancel()
 
-	// Slack answers ok to an archive of a key that names nothing, so the feed
-	// is the only evidence an item exists. Every lookup finishes before the
-	// first write.
-	lookup, err := lookupActivity(ctx, client, types, keysByType)
+	// Slack answers ok to an archive or unarchive of a key that names
+	// nothing, so the feed is the only evidence an item exists. Every lookup
+	// finishes before the first write.
+	lookup, err := lookupActivity(ctx, client, types, keysByType, op.fromCleared)
 	if err != nil {
 		return abortWithTrailer(p, cli.activityFatal(err), 0)
 	}
@@ -518,25 +584,25 @@ func (c *ActivityClearCmd) Run(cli *CLI) error {
 	errorCount := 0
 	// A repeated key gets one write. Its later rows repeat the first status.
 	status := map[string]string{}
-	for _, key := range c.Keys {
+	for _, key := range keys {
 		typ := keyType[key]
 		found, ok := lookup.found[key]
 		if !ok {
 			errorCount++
-			if err := p.PrintItem(activityMissRow(key, typ, lookup.capped[typ])); err != nil {
+			if err := p.PrintItem(activityMissRow(key, typ, lookup.capped[typ], op)); err != nil {
 				return err
 			}
 			continue
 		}
 		if _, done := status[key]; !done {
-			if found.cleared {
+			if found.cleared != op.fromCleared {
 				// Already the state asked for, so no write.
-				status[key] = activityStatusAlreadyCleared
+				status[key] = op.already
 			} else {
 				// Sets state and is idempotent, so it takes the retry. No
-				// archive error is known to be about one item, so every one
-				// aborts the run.
-				_, err := client.RetryInternalForm(ctx, "activity.archive", map[string]string{
+				// error from either write is known to be about one item, so
+				// every one aborts the run.
+				_, err := client.RetryInternalForm(ctx, op.endpoint, map[string]string{
 					"type": typ,
 					"key":  key,
 					"ts":   found.feedTS,
@@ -544,7 +610,7 @@ func (c *ActivityClearCmd) Run(cli *CLI) error {
 				if err != nil {
 					return abortWithTrailer(p, cli.activityFatal(err), errorCount)
 				}
-				status[key] = activityStatusCleared
+				status[key] = op.done
 			}
 		}
 		if err := p.PrintItem(map[string]any{"key": key, "status": status[key]}); err != nil {
@@ -564,16 +630,16 @@ func (c *ActivityClearCmd) Run(cli *CLI) error {
 // activityMissRow is the error row for a key the lookup did not find. capped
 // says a walk for the key's type stopped at the page cap, which makes "not
 // found" a claim the lookup cannot back.
-func activityMissRow(key, typ string, capped bool) map[string]any {
+func activityMissRow(key, typ string, capped bool, op activityOp) map[string]any {
 	row := map[string]any{"key": key}
 	if capped {
 		row["error"] = "activity_lookup_incomplete"
 		row["detail"] = fmt.Sprintf("not among the newest %d %s items, live or cleared; older items were not read", activityLookupMaxPages*activityFeedMaxLimit, typ)
-		row["hint"] = "The item may be older than the lookup reaches, or not exist. Nothing was cleared for this key. Check the key against 'slack activity list --type " + typ + "', or ask the user to clear it in Slack."
+		row["hint"] = "The item may be older than the lookup reaches, or not exist. Nothing was written for this key. Check the key against '" + op.listCmd + " --type " + typ + "', or ask the user to change it in Slack."
 		return row
 	}
 	row["error"] = "activity_not_found"
 	row["detail"] = "no " + typ + " item with this key, live or cleared"
-	row["hint"] = "Run 'slack activity list --include-read' for current keys."
+	row["hint"] = "Run '" + op.listCmd + "' for current keys."
 	return row
 }
