@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.0.0](https://github.com/tammersaleh/slack-cli/compare/v6.2.1...v7.0.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* section rows have a new `channel_ids` key. Use `--fields` to leave it out.
+* with `--fields id` no channel is checked. A channel Slack cannot show prints as a plain id row at exit 0, with no enrich_error and no error_count. Every other field set, `--fields id,enrich_error` included, keeps the lookups.
+
+### Features
+
+* add channel_ids to section rows ([2470ec2](https://github.com/tammersaleh/slack-cli/commit/2470ec253723ab99c9dc598b9b4633474b06407f))
+
+
+### Bug Fixes
+
+* skip name lookups in section channels when --fields selects only id ([d471ed0](https://github.com/tammersaleh/slack-cli/commit/d471ed070a1ee8e554030268f1cef4e8e59a1525))
+
 ## [6.2.1](https://github.com/tammersaleh/slack-cli/compare/v6.2.0...v6.2.1) (2026-11-30)
 
 
