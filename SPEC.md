@@ -2428,11 +2428,18 @@ slack section list
 
 ```
 $ slack section list
-{"id":"S01ABC","name":"Channels","emoji":"","type":"channels","channel_count":42}
-{"id":"S02DEF","name":"Customers","emoji":"handshake","type":"channels","channel_count":15}
-{"id":"S03GHI","name":"Direct Messages","emoji":"","type":"ims","channel_count":28}
+{"id":"S01ABC","name":"Channels","emoji":"","type":"channels","channel_count":2,"channel_ids":["C01ABC","C02DEF"]}
+{"id":"S02DEF","name":"Customers","emoji":"handshake","type":"channels","channel_count":1,"channel_ids":["C03GHI"]}
+{"id":"S03GHI","name":"Empty","emoji":"","type":"channels","channel_count":0,"channel_ids":[]}
 {"_meta":{"has_more":false}}
 ```
+
+`channel_ids` is the section's channel IDs in Slack's order. It is always an
+array, `[]` for a section holding none, and `channel_count` is its length.
+This is the one-request way to enumerate every section's channels: the whole
+sidebar comes back from a single `users.channelSections.list` call, with no
+per-channel lookup and no names. Use `--fields` to leave `channel_ids` out.
+`section rename` and `section emoji` print the same row.
 
 Slack API: `users.channelSections.list`
 
@@ -2595,7 +2602,7 @@ fails with `rename_failed` and emits no row.
 
 ```
 $ slack section rename S02DEF "Customers (EXT)"
-{"id":"S02DEF","name":"Customers (EXT)","emoji":"handshake","type":"channels","channel_count":15}
+{"id":"S02DEF","name":"Customers (EXT)","emoji":"handshake","type":"channels","channel_count":1,"channel_ids":["C03GHI"]}
 {"_meta":{"has_more":false}}
 ```
 
@@ -2639,13 +2646,13 @@ against and what the row shows.
 
 ```
 $ slack section emoji S02DEF :handshake:
-{"id":"S02DEF","name":"Customers","emoji":"handshake","type":"channels","channel_count":15}
+{"id":"S02DEF","name":"Customers","emoji":"handshake","type":"channels","channel_count":1,"channel_ids":["C03GHI"]}
 {"_meta":{"has_more":false}}
 ```
 
 ```
 $ slack section emoji S02DEF ""
-{"id":"S02DEF","name":"Customers","emoji":"","type":"channels","channel_count":15}
+{"id":"S02DEF","name":"Customers","emoji":"","type":"channels","channel_count":1,"channel_ids":["C03GHI"]}
 {"_meta":{"has_more":false}}
 ```
 

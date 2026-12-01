@@ -15,7 +15,7 @@ import (
 )
 
 type SectionCmd struct {
-	List     SectionListCmd     `cmd:"" help:"List sidebar sections."`
+	List     SectionListCmd     `cmd:"" help:"List sidebar sections. Each row carries channel_ids, so one call enumerates every section's channels."`
 	Channels SectionChannelsCmd `cmd:"" help:"List channels in a section. A channel Slack cannot show keeps its row with enrich_error and no name (exit 1). --fields id makes no per-channel lookup and checks no channel."`
 	Find     SectionFindCmd     `cmd:"" help:"Find sectioned channels by name. A channel whose name cannot be read is emitted with enrich_error whatever the pattern (exit 1)."`
 	Move     SectionMoveCmd     `cmd:"" help:"Move channels to a section."`
@@ -304,13 +304,20 @@ func (c *SectionFindCmd) Run(cli *CLI) error {
 }
 
 // sectionRow is the JSONL shape shared by section list, rename, and emoji.
+// channel_ids is the section's channels in Slack's order, and [] rather than
+// null for a section holding none.
 func sectionRow(s sectionData) map[string]any {
+	ids := s.ChannelIDs.IDs
+	if ids == nil {
+		ids = []string{}
+	}
 	return map[string]any{
 		"id":            s.ID,
 		"name":          s.Name,
 		"emoji":         s.Emoji,
 		"type":          s.Type,
-		"channel_count": len(s.ChannelIDs.IDs),
+		"channel_count": len(ids),
+		"channel_ids":   ids,
 	}
 }
 

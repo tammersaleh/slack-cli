@@ -472,6 +472,11 @@ Emoji values are bare names as `section list` shows them (`heart`,
 anything else Slack rejects is `emoji_invalid`. `section emoji ID ""` clears.
 `rename` and `emoji` each change one field - run both to change both.
 
+`section list` rows are `id`, `name`, `emoji`, `type`, `channel_count`, and
+`channel_ids` (the section's channel IDs in Slack's order, `[]` when empty).
+One `section list` call enumerates every section's channels: do not loop
+`section channels` over the sections unless you need names.
+
 `section channels` and `section find` rows are `id`, `name`, `is_archived`
 (`find` adds `section_name`, `section_id`). `name` is never the channel ID. A
 channel Slack could not show (`channel_not_found`) keeps its row with

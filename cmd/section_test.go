@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -289,6 +290,79 @@ func TestSectionList(t *testing.T) {
 	}
 	if s["channel_count"] != float64(3) {
 		t.Errorf("expected channel_count=3, got %v", s["channel_count"])
+	}
+}
+
+// section list rows carry the section's channel ids in Slack's order, so one
+// request enumerates every section. The row is exactly these keys: output
+// enrichment reads channel and channel_id, never channel_ids.
+func TestSectionList_ChannelIDs(t *testing.T) {
+	sections := []map[string]any{
+		{
+			"channel_section_id": "S01ABC",
+			"name":               "Customers",
+			"type":               "channels",
+			"channel_ids_page":   map[string]any{"channel_ids": []string{"C03GHI", "C01ABC", "C02DEF"}},
+		},
+		{
+			"channel_section_id": "S02DEF",
+			"name":               "Empty",
+			"type":               "channels",
+			"channel_ids_page":   map[string]any{"channel_ids": []string{}},
+		},
+		{
+			"channel_section_id": "S03GHI",
+			"name":               "No page",
+			"type":               "channels",
+		},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/users.channelSections.list", sectionListHandler(t, sections))
+
+	out, err := runWithMockSession(t, mux, "section", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := nonEmptyLines(out)
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 lines (3 sections + meta), got %d:\n%s", len(lines), out)
+	}
+	want := []map[string]any{
+		{"id": "S01ABC", "name": "Customers", "emoji": "", "type": "channels", "channel_count": float64(3), "channel_ids": []any{"C03GHI", "C01ABC", "C02DEF"}},
+		{"id": "S02DEF", "name": "Empty", "emoji": "", "type": "channels", "channel_count": float64(0), "channel_ids": []any{}},
+		{"id": "S03GHI", "name": "No page", "emoji": "", "type": "channels", "channel_count": float64(0), "channel_ids": []any{}},
+	}
+	for i, w := range want {
+		if got := parseJSON(t, lines[i]); !reflect.DeepEqual(got, w) {
+			t.Errorf("row %d = %v, want %v", i, got, w)
+		}
+	}
+	// An empty section is [], never null.
+	for _, i := range []int{1, 2} {
+		if !strings.Contains(lines[i], `"channel_ids":[]`) {
+			t.Errorf("row %d = %s, want \"channel_ids\":[]", i, lines[i])
+		}
+	}
+}
+
+func TestSectionList_ChannelIDs_Fields(t *testing.T) {
+	sections := []map[string]any{{
+		"channel_section_id": "S01ABC",
+		"name":               "Customers",
+		"type":               "channels",
+		"channel_ids_page":   map[string]any{"channel_ids": []string{"C01ABC", "C02DEF"}},
+	}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/users.channelSections.list", sectionListHandler(t, sections))
+
+	out, err := runWithMockSession(t, mux, "section", "list", "--fields", "id,channel_ids")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parseJSON(t, nonEmptyLines(out)[0])
+	want := map[string]any{"id": "S01ABC", "channel_ids": []any{"C01ABC", "C02DEF"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("row = %v, want %v", got, want)
 	}
 }
 
@@ -936,11 +1010,9 @@ func TestSectionRename(t *testing.T) {
 		t.Fatalf("expected 2 lines (row + meta), got %d:\n%s", len(lines), out)
 	}
 	row := parseJSON(t, lines[0])
-	want := map[string]any{"id": "S01ABC", "name": "Westies Customers", "emoji": "dog", "type": "channels", "channel_count": float64(2)}
-	for k, v := range want {
-		if row[k] != v {
-			t.Errorf("row[%s] = %v, want %v", k, row[k], v)
-		}
+	want := map[string]any{"id": "S01ABC", "name": "Westies Customers", "emoji": "dog", "type": "channels", "channel_count": float64(2), "channel_ids": []any{"C01", "C02"}}
+	if !reflect.DeepEqual(row, want) {
+		t.Errorf("row = %v, want %v", row, want)
 	}
 	if !strings.Contains(lines[1], "_meta") {
 		t.Errorf("expected _meta trailer, got %s", lines[1])
@@ -1120,11 +1192,9 @@ func TestSectionEmoji(t *testing.T) {
 		t.Fatalf("expected 2 lines (row + meta), got %d:\n%s", len(lines), out)
 	}
 	row := parseJSON(t, lines[0])
-	want := map[string]any{"id": "S01ABC", "name": "Westies", "emoji": "heart", "type": "channels", "channel_count": float64(2)}
-	for k, v := range want {
-		if row[k] != v {
-			t.Errorf("row[%s] = %v, want %v", k, row[k], v)
-		}
+	want := map[string]any{"id": "S01ABC", "name": "Westies", "emoji": "heart", "type": "channels", "channel_count": float64(2), "channel_ids": []any{"C01", "C02"}}
+	if !reflect.DeepEqual(row, want) {
+		t.Errorf("row = %v, want %v", row, want)
 	}
 	if !strings.Contains(lines[1], "_meta") {
 		t.Errorf("expected _meta trailer, got %s", lines[1])
