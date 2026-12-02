@@ -8,7 +8,7 @@
 - [x] Codex review of this plan (2026-11-16, folded in below)
 - [x] Record findings in `docs/draft-messages.md`
 - [x] Tests, then implementation
-- [x] SPEC.md, SKILL.md, help text, CLAUDE.md
+- [x] SPEC.md, SKILL.md, help text, AGENTS.md
 - [x] `feature-dev:code-reviewer` pass, before and after fixes
 - [x] Push, release, install, verify with the installed binary (6.0.0, 2026-11-16, see "Verified on 6.0.0")
 - [x] Desktop check (Tammer, 2026-11-16): both drafts stayed in the open Drafts panel with their file icons, the file-only one shown as "No message", and both sent with their files attached
@@ -122,7 +122,7 @@ An uploaded file that no draft references is clutter in `file list`.
 
 ### Docs
 
-`draft create --help`, `draft update --help`, SPEC.md, `skills/slack-cli/SKILL.md`, `docs/draft-messages.md` (findings above, and correct lines 224/248/297/354 from "only seen empty"), CLAUDE.md draft bullets and the "no upload path" facts.
+`draft create --help`, `draft update --help`, SPEC.md, `skills/slack-cli/SKILL.md`, `docs/draft-messages.md` (findings above, and correct lines 224/248/297/354 from "only seen empty"), AGENTS.md draft bullets and the "no upload path" facts.
 
 ## Tests
 

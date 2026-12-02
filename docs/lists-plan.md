@@ -107,7 +107,7 @@ Accepted: suffix probing, join-by-`column_id` with a loud mismatch error, labels
 
 ## Steps
 
-Each step is one `feat:`/`fix:` commit on its own branch, run as its own sub-agent per CLAUDE.md, with SPEC.md, SKILL.md, and CLAUDE.md updated in the same commit.
+Each step is one `feat:`/`fix:` commit on its own branch, run as its own sub-agent per AGENTS.md, with SPEC.md, SKILL.md, and AGENTS.md updated in the same commit.
 
 - [x] (a) `feat(slackurl): accept /lists/ URLs as file links`. Shipped fcc6589 + dfd5f8d (2026-11-04). Trailing segments after the id are dropped, same as `/files/`. Released 5.6.0, verified live: `file info <lists URL>` resolves the id. `lists` case in `Parse`: `len(segs) >= 3`, `segs[2]` matches `fileIDRE`, `segs[1]` ignored. Tests: both team-id forms give the same `FileID`; missing id; bad id. Hint text in `internal/output/errors.go` mentions list links.
 - [x] (b) `feat(list): add list info, schema, records, find`. Shipped 57d85e2 (2026-11-04). Decisions made in flight: `not_a_list` (exit 1) when `files.info` has no `list_metadata`; `list find` rides `PostInternalForm` on the session client with `search files`-style page cursors (default 20, max 100); `list info` passes `list_limits` through as a nested `limits` map; `--limit 0`/negative means default 100, only 1 is rejected, no upper cap; text columns emit only `text` (block JSON via `--raw`); `todo_due_date` takes the unknown-type path; `output.Meta` gained `RowCount`/`ArchivedRowCount` (`*int`). Printer-wide: `PrintItem` now decodes with `UseNumber`, so `1.0` stays `1.0` for every command. Released 5.7.0, verified live on a 53-row, 7-column list: `info`, `schema`, `records --limit 3`, `--cursor` resume, `--all` (53 rows, 53 distinct ids, trailer `row_count` 53), `find` by exact title. Not verified: `--view` (`list info` does not emit `list_metadata.views`, so there is no way to discover a view id from the CLI; small follow-up), number and message column rendering (not on this list), record order. `cmd/list.go` + `cmd/list_render.go` (pure: schema join, rendering, name dedupe) + tests via `runWithMockSession`. Table-driven rendering tests cover every type in the table above, unknown type, missing field, duplicate names including `Foo`/`Foo_2`/`Foo`, unknown select value, unknown `column_id`.
@@ -197,5 +197,5 @@ The scratch list has to be deleted with a raw `files.delete` call (`file=<F id>`
 
 - `todo/lists-are-not-supported.md` is the work order; delete it when (a) through (e) ship. It holds real workspace identifiers and is untracked, which is fine. This plan file is committed, so keep it synthetic.
 - `cmd/skill_test.go` reads `skills/slack-cli/SKILL.md` from disk and asserts on content; new commands need a SKILL.md entry and probably a test line.
-- The CLAUDE.md "Internal Slack APIs" key-endpoint list and the `cmd/` tree in "Project structure" both need `list.go` entries.
+- The AGENTS.md "Internal Slack APIs" key-endpoint list and the `cmd/` tree in "Project structure" both need `list.go` entries.
 - SPEC.md gets a `### list` section next to `### file`; the Grid token note belongs there (org token for everything, no split).

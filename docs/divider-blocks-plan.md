@@ -22,7 +22,7 @@ Desktop rendering: PENDING (the absorption-boundary probe `[section, divider, li
 
 - Allowed top-level types: `rich_text`, `header`, `divider`. A divider needs only `type`; every other field passes through (server validates).
 - A divider counts as renderable content (`hasBody`).
-- Absorption boundary: follow the Desktop check. Confirmed boundary: reset state like header. Not confirmed: carry state across (conservative). Shipped: carry across, pending Desktop check (`TestValidateBlockShapes_DividerCarriesAbsorptionState`). When Desktop shows `[section without "\n", divider, list]` with no glue, reset `prevElem`/`prevSection` at a divider in `validateBlockShapes`, invert that test, and update SPEC.md, SKILL.md, docs/draft-messages.md, and the CLAUDE.md divider bullet.
+- Absorption boundary: follow the Desktop check. Confirmed boundary: reset state like header. Not confirmed: carry state across (conservative). Shipped: carry across, pending Desktop check (`TestValidateBlockShapes_DividerCarriesAbsorptionState`). When Desktop shows `[section without "\n", divider, list]` with no glue, reset `prevElem`/`prevSection` at a divider in `validateBlockShapes`, invert that test, and update SPEC.md, SKILL.md, docs/draft-messages.md, and the AGENTS.md divider bullet.
 
 ### Converter
 
@@ -33,7 +33,7 @@ Desktop rendering: PENDING (the absorption-boundary probe `[section, divider, li
 
 ### Docs
 
-Remove horizontal rule from every rejection list (cmd/draft.go help, SPEC.md, SKILL.md). Fix the claim that Desktop strips `divider` (CLAUDE.md stripping bullet, SKILL.md "mixed top-level blocks [rich_text, section, divider]" bullet, docs/draft-messages.md). Mark the May divider measurements superseded rather than deleting them. Update docs/markdown-drafts-plan.md's horizontal-rule decision as superseded. Tests: cmd/skill_test.go pins "rich_text or header" wording.
+Remove horizontal rule from every rejection list (cmd/draft.go help, SPEC.md, SKILL.md). Fix the claim that Desktop strips `divider` (AGENTS.md stripping bullet, SKILL.md "mixed top-level blocks [rich_text, section, divider]" bullet, docs/draft-messages.md). Mark the May divider measurements superseded rather than deleting them. Update docs/markdown-drafts-plan.md's horizontal-rule decision as superseded. Tests: cmd/skill_test.go pins "rich_text or header" wording.
 
 ## Tests (from Codex review 2026-11-06)
 

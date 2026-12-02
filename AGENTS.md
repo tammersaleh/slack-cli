@@ -24,7 +24,7 @@ target other users or shared channels during verification.
 No real channel names, channel IDs, user IDs, team/org IDs, custom-profile
 field IDs (`Xf…`), people's names, job titles, reporting lines, employee IDs, or
 workspace subdomains. This applies to tests, docs, SPEC examples, command help
-text (it ships inside the binary), and CLAUDE.md itself.
+text (it ships inside the binary), and AGENTS.md itself.
 
 Use the synthetic conventions already in the repo: `C01ABC`/`C02DEF` channels,
 `U01XYZ`/`U02MGR` users, `T01ABC` teams, `Xf01AAA` profile fields, `@alice` /
@@ -40,7 +40,7 @@ workspace-specific and omit it.
 
 Do not quote a real identifier even as an example of what not to write - that
 still commits it. Writing an earlier draft of this very rule is how the real
-channel name got reintroduced into CLAUDE.md hours after being scrubbed from
+channel name got reintroduced into AGENTS.md hours after being scrubbed from
 everywhere else, and it took a history rewrite to remove again.
 
 History was rewritten 2026-07-27 (`git filter-repo`, all branches and tags
@@ -186,7 +186,7 @@ refactor - follows the same workflow. No shortcuts for "small" fixes:
    release hasn't cut yet, wait and re-check.
 9. Retrospective: review your approach and these instructions. Record
    what you learned in two places. A rule that changes how future
-   sessions work goes in CLAUDE.md, in one or two sentences, under the
+   sessions work goes in AGENTS.md, in one or two sentences, under the
    matching "Architecture decisions" subsection. The measurements, dates,
    and the story of how it was found go in the matching file under
    `docs/`. Replace a rule that changed. Do not append a second bullet
@@ -238,7 +238,7 @@ A `todo/` sweep on 2026-11-10 ran six batch agents in sequence, grouped by the c
 Both directories are untracked scratch space holding work orders, not
 artifacts. Delete the file when the work is done - don't archive it or append
 a resolution section. Findings belong in `docs/`, SPEC.md, and the commit
-body, with the resulting rule in CLAUDE.md (see workflow step 9).
+body, with the resulting rule in AGENTS.md (see workflow step 9).
 
 - `bugs/` - something is broken now. Verify, fix, delete.
 - `todo/` - work deferred out of the current change, usually because it's a

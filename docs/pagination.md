@@ -1,6 +1,6 @@
 # Pagination and streaming
 
-Measurements and reasoning behind the rules in `CLAUDE.md`. `CLAUDE.md` holds the current rule for each topic. This file holds how it was found.
+Measurements and reasoning behind the rules in `AGENTS.md`. `AGENTS.md` holds the current rule for each topic. This file holds how it was found.
 
 ## streamPages and the trailer contract
 

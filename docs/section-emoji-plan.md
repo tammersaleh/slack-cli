@@ -42,7 +42,7 @@ A plain string cannot tell `--emoji ""` from no flag, and `--emoji ""` without `
 
 ### Race
 
-`section emoji` has the same read-modify-write window as `rename`: a concurrent rename between the list and the set is overwritten. The endpoint offers nothing atomic. Document in CLAUDE.md, do not design around it.
+`section emoji` has the same read-modify-write window as `rename`: a concurrent rename between the list and the set is overwritten. The endpoint offers nothing atomic. Document in AGENTS.md, do not design around it.
 
 ### Not doing
 
@@ -57,7 +57,7 @@ A plain string cannot tell `--emoji ""` from no flag, and `--emoji ""` without `
 Codex review of this plan (2026-10-16) produced the presence-tracking, length-3 colon rule, and the extra postcondition tests above. Nothing it suggested was rejected.
 3. [x] Implement: `createSection` emoji param, `setSection` helper, `SectionEmojiCmd`, flags, `normalizeEmojiArg`.
 4. [x] SKILL.md: add `slack section emoji <section-id> <emoji>` and `--emoji` on create.
-5. [x] CLAUDE.md architecture bullet with the verified table's conclusions.
+5. [x] AGENTS.md architecture bullet with the verified table's conclusions.
 6. [x] `mise run check`, code review before and after plus a Codex diff review, merge, push, released as 5.3.0, installed and verified live 2026-10-19 on a scratch section: create with `:tada:` stored `tada`, `wave::skin-tone-2` set, `:heart` answered `emoji_invalid` exit 1, empty cleared. (`feat:`), wait for release, `brew upgrade --cask tammersaleh/tap/slack-cli`, verify live on the five sections in the todo.
 7. [x] Delete `todo/section-has-no-way-to-set-an-emoji.md`.
 

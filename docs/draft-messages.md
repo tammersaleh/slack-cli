@@ -231,7 +231,7 @@ has a file. See "Files on drafts" below.
 #### Measured 2026-11-10
 
 Read-only probes through the CLI's session client (the out-of-tree probe
-module described in `CLAUDE.md`) against an account holding more than 100
+module described in `AGENTS.md`) against an account holding more than 100
 drafts. Only counts, key names, and id-set overlaps were recorded.
 
 The page is ordered by `last_updated_ts`, descending. `date_created` is not

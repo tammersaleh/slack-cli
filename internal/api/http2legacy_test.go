@@ -12,7 +12,7 @@ import (
 // and a tag that matches no file is not an error.
 func TestHTTP2LegacyImplementation(t *testing.T) {
 	const help = "The build no longer uses x/net's own HTTP/2 implementation, so Slack sees a different HTTP/2 client. " +
-		"See the http2legacy paragraphs under Testing in CLAUDE.md."
+		"See the http2legacy paragraphs under Testing in AGENTS.md."
 
 	if !builtWithHTTP2Legacy {
 		t.Fatalf("tests were built without -tags http2legacy. Run them with mise run test. %s", help)

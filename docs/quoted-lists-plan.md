@@ -56,7 +56,7 @@ The probe draft was deleted after inspection.
 - [x] `docs/markdown-drafts-plan.md` line 33 and `docs/draft-messages.md`: record the 2026-11-03 rendering findings, including `offset` rendering as `1.`.
 - [ ] `mise run test`, `mise run lint`, code-reviewer pass before and after fixes.
 - [ ] Commit `feat(draft): accept lists and code inside --markdown quotes`, push, wait for release, `brew upgrade --cask tammersaleh/tap/slack-cli`, verify `> - item` live in the self-DM.
-- [x] Delete the todo file. Retrospective into CLAUDE.md.
+- [x] Delete the todo file. Retrospective into AGENTS.md.
 
 ## Discoveries
 

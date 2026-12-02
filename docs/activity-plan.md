@@ -71,7 +71,7 @@ No `unclear` command in this change. `activity.unarchive` is measured and can be
 - `SPEC.md` - `### activity` section, and add `activity.feed`/`activity.archive` to the internal API lists under Rate Limiting.
 - `skills/slack-cli/SKILL.md` - document both commands. `cmd/skill_test.go` if it pins command coverage.
 - `docs/activity.md` - the measurements, moved out of this plan.
-- `CLAUDE.md` - endpoints under "Internal Slack APIs", `activity.go` under project structure, an "Activity" subsection under "Architecture decisions".
+- `AGENTS.md` - endpoints under "Internal Slack APIs", `activity.go` under project structure, an "Activity" subsection under "Architecture decisions".
 
 ## Tests to write first
 

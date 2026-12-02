@@ -51,7 +51,7 @@ Inspected in Desktop 2026-11-06 (the mixed, level-4, and no-newline-before-heade
 
 ### Docs
 
-Every statement that drafts strip or lack headings goes. Files: `SPEC.md` (draft create help, Markdown table, Block Kit rules), `skills/slack-cli/SKILL.md` (Markdown subset, "express header as bold rich_text", block-types-that-break list, default pattern, validation), `docs/draft-messages.md` (stripping section, matrix row "header only", verification table), `cmd/draft.go` help text and error strings, `CLAUDE.md` (mdblocks and validator bullets), `docs/markdown-drafts-plan.md` (heading bullet, mark superseded by this file).
+Every statement that drafts strip or lack headings goes. Files: `SPEC.md` (draft create help, Markdown table, Block Kit rules), `skills/slack-cli/SKILL.md` (Markdown subset, "express header as bold rich_text", block-types-that-break list, default pattern, validation), `docs/draft-messages.md` (stripping section, matrix row "header only", verification table), `cmd/draft.go` help text and error strings, `AGENTS.md` (mdblocks and validator bullets), `docs/markdown-drafts-plan.md` (heading bullet, mark superseded by this file).
 
 ## Steps
 
@@ -60,7 +60,7 @@ Every statement that drafts strip or lack headings goes. Files: `SPEC.md` (draft
 3. [x] Green: validator (`validateHeaderBlock`, commit a39762f).
 4. [x] Green: converter (`heading`/`plainText`/`blocks`, commit 79aadbd).
 5. [x] Refactor (`codeSpanText` shared by inline and heading paths), `mise run check` green.
-6. [x] Docs: SPEC, SKILL, draft-messages, help text, CLAUDE.md, markdown-drafts-plan.
+6. [x] Docs: SPEC, SKILL, draft-messages, help text, AGENTS.md, markdown-drafts-plan.
 7. [x] Code review (feature-dev:code-reviewer): nine findings (stale hint strings, float level coverage, vacuous detail assertions, missing --markdown header e2e, Setext error line attribution, plan wording), all fixed in 40ed9c9 and 472ea60; re-review clean.
 8. [x] Merged and pushed as separate feat/docs/test commits (a39762f, 79aadbd, 7a8ede0, 40ed9c9, 472ea60). Still to do in the main session: wait for release, brew upgrade, verify live in self-DM with `--markdown`.
 
@@ -83,4 +83,4 @@ Every statement that drafts strip or lack headings goes. Files: `SPEC.md` (draft
 
 ## Desktop follow-up (2026-11-06)
 
-Screenshots of the four drafts in the Desktop compose box settled every open question (results in "Not measured" above, now "Inspected"). One finding changed code: a header breaks section-before-container absorption, so `validateBlockShapes` now resets `prevElem`/`prevSection` at a valid header (`fix:` commit on branch `fix/header-absorption-boundary`), and `TestValidateBlockShapes_HeaderDoesNotResetAbsorption` became `TestValidateBlockShapes_HeaderResetsAbsorption`, which also pins that the same section and list with no header between them, in one `rich_text` or across two, is still rejected. The rest was documentation: CLAUDE.md, SPEC.md, `skills/slack-cli/SKILL.md`, `docs/draft-messages.md`, and this plan now state the findings instead of "unverified".
+Screenshots of the four drafts in the Desktop compose box settled every open question (results in "Not measured" above, now "Inspected"). One finding changed code: a header breaks section-before-container absorption, so `validateBlockShapes` now resets `prevElem`/`prevSection` at a valid header (`fix:` commit on branch `fix/header-absorption-boundary`), and `TestValidateBlockShapes_HeaderDoesNotResetAbsorption` became `TestValidateBlockShapes_HeaderResetsAbsorption`, which also pins that the same section and list with no header between them, in one `rich_text` or across two, is still rejected. The rest was documentation: AGENTS.md, SPEC.md, `skills/slack-cli/SKILL.md`, `docs/draft-messages.md`, and this plan now state the findings instead of "unverified".

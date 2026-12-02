@@ -401,7 +401,7 @@ func TestMessageList_EnrichesUserName(t *testing.T) {
 
 // historyWindowMux emulates the paging behavior of conversations.history that
 // `message list --after/--before` depends on. Verified live against Slack on
-// 2026-07-27 (see CLAUDE.md, "Time bounds are paging state"):
+// 2026-07-27 (see AGENTS.md, "Time bounds are paging state"):
 //
 //   - oldest/latest filter the returned messages.
 //   - With latest set, or with no bounds at all, the walk runs newest-first.

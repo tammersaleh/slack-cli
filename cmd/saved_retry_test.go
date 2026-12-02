@@ -18,7 +18,7 @@ import (
 // runs *inside* the fetch closure api.FetchPage wraps, FetchPage retries the
 // entire closure with Retry-After backoff - saved.list included. The two
 // saved.list requests asserted below are that amplification. It is coarse but
-// output-correct, and it is what CLAUDE.md, SPEC.md and the enrichItems doc
+// output-correct, and it is what AGENTS.md, SPEC.md and the enrichItems doc
 // comment all describe, so a future change that "fixes" the duplicate
 // saved.list call should fail here and be a deliberate decision.
 //

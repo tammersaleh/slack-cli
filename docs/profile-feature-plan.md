@@ -136,7 +136,7 @@ One flat row per level:
 - [ ] Commit (conventional: feat:), merge main, push.
 - [ ] Wait for release, brew upgrade, verify `slack user info --full` + manager-chain
       against installed binary. skills update for SKILL.md.
-- [ ] Retrospective: update CLAUDE.md.
+- [ ] Retrospective: update AGENTS.md.
 
 ## Implementation notes (as built)
 

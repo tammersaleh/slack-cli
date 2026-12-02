@@ -49,7 +49,7 @@ Constraints already established in this repo (see `docs/draft-messages.md`, `cmd
 7. [done] `mise run test`, `mise run lint`.
 8. [done] Live probe in a self-DM (see below). Nothing needed adjusting; API round-trip byte-identical for every construct. Probe draft left in the self-DM for Desktop inspection; two smaller probes (skin-tone emoji, channel element) verified and deleted.
 9. Code review (feature-dev:code-reviewer), before and after fixes.
-10. [done] Help text, SKILL.md (Markdown section under drafts, point agents at `--markdown` first), CLAUDE.md architecture-decision bullet with verified findings only.
+10. [done] Help text, SKILL.md (Markdown section under drafts, point agents at `--markdown` first), AGENTS.md architecture-decision bullet with verified findings only.
 11. Commit as `feat: add --markdown input to draft create and update`. Push, wait for release, `brew upgrade --cask tammersaleh/tap/slack-cli`, exercise with installed binary.
 12. Delete the todo file. Tell Tammer which `~/brain/cw` converters can now be deleted (fe-recap `markdown_to_blocks`, sweep.py `rich_text`).
 
@@ -70,7 +70,7 @@ Done 2026-10-16 through the API; see `docs/draft-messages.md` "Markdown input" f
 6. `<@U>` and `<#C>` elements. `@here` as a broadcast element.
 7. Open in Desktop, re-read with `slack draft list`, diff against what was sent. Send to self, read with `slack message get`.
 
-Record findings (shapes and behavior, no IDs) in `docs/draft-messages.md` and CLAUDE.md.
+Record findings (shapes and behavior, no IDs) in `docs/draft-messages.md` and AGENTS.md.
 
 ## Phase 2 (separate feature, after the collision fix)
 

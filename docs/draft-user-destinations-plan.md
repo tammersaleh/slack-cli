@@ -61,7 +61,7 @@ inputs.
 
 - No local 1..8 recipient cap. MPDMs cap near 8, but `drafts.create` is
   undocumented; the codebase avoids baking inferred limits into undocumented
-  endpoints (cf. channel managers role-id note in CLAUDE.md). Let Slack reject
+  endpoints (cf. channel managers role-id note in AGENTS.md). Let Slack reject
   oversized lists; the error is already classified. Document the practical
   limit in help/SPEC.
 - No `@self` magic alias and no self-recipient special-case; single user is the
@@ -81,7 +81,7 @@ inputs.
 
 - [x] tests (red)
 - [x] implementation (green)
-- [x] docs/SPEC/SKILL/CLAUDE.md
+- [x] docs/SPEC/SKILL/AGENTS.md
 - [x] test + lint + code review (code-reviewer + Codex)
 - [ ] commit
 

@@ -97,7 +97,7 @@ Rows emit as they complete, so a long run shows progress and a killed run leaves
 
 ### Design principle
 
-SPEC.md's "No message sending" principle lists the write operations. Add channel membership (`channel invite`, `channel kick`) to the list, and fix the "read-only" claim in SPEC.md's first line and in CLAUDE.md's opening description, which the sections and drafts already contradicted. The CLI still never posts a message.
+SPEC.md's "No message sending" principle lists the write operations. Add channel membership (`channel invite`, `channel kick`) to the list, and fix the "read-only" claim in SPEC.md's first line and in AGENTS.md's opening description, which the sections and drafts already contradicted. The CLI still never posts a message.
 
 ### Not doing
 
@@ -126,5 +126,5 @@ Codex review of this plan (2026-10-19) produced the `api.Call` primitive, the th
 3. [x] Implement `cmd/recipients.go` (moved classifier), `api.Call`, `ChannelInviteCmd`, `ChannelKickCmd`, shared `membershipChange` runner with the disposition tables.
 4. [x] `botScopes`.
 5. [x] SKILL.md: both commands under the channel section, with the one-person-many-channels example. `cmd/skill_test.go` regression lines.
-6. [x] CLAUDE.md architecture bullet with the verified table's conclusions.
+6. [x] AGENTS.md architecture bullet with the verified table's conclusions.
 7. [x] Review (two Codex passes, clean), merge, push. [ ] Wait for release, install, verify. Error paths verify live without side effects (`cant_invite_self`, `cant_kick_self`, `user_not_found`, `channel_not_found`). A real invite end to end needs a scratch channel and a consenting user, which the session does not have; ask Tammer.

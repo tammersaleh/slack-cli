@@ -1,6 +1,6 @@
 # Sidebar sections
 
-Measurements and reasoning behind the rules in `CLAUDE.md`. `CLAUDE.md` holds the current rule for each topic. This file holds how it was found.
+Measurements and reasoning behind the rules in `AGENTS.md`. `AGENTS.md` holds the current rule for each topic. This file holds how it was found.
 
 ## section channels and section find name lookups
 
