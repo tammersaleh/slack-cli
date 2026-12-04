@@ -52,6 +52,12 @@ func (e *Error) Error() string {
 // Convert renders src into a JSON array of top-level blocks: header and
 // divider blocks interleaved with one rich_text block per run of containers.
 func Convert(src []byte) ([]byte, error) {
+	return ConvertWithUserLookup(src, nil)
+}
+
+// ConvertWithUserLookup resolves bracketed handles with lookup as it renders
+// Markdown. A nil lookup accepts user IDs only. Lookup errors are returned as-is.
+func ConvertWithUserLookup(src []byte, lookup func(string) (string, error)) ([]byte, error) {
 	md := goldmark.New(
 		goldmark.WithExtensions(extension.Strikethrough, extension.Linkify, extension.Table),
 		goldmark.WithParserOptions(parser.WithInlineParsers(
@@ -59,7 +65,7 @@ func Convert(src []byte) ([]byte, error) {
 		)),
 	)
 	doc := md.Parser().Parse(text.NewReader(src))
-	c := &converter{src: src}
+	c := &converter{src: src, lookupUser: lookup}
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		if err := c.block(n); err != nil {
 			return nil, err
@@ -73,7 +79,8 @@ func Convert(src []byte) ([]byte, error) {
 }
 
 type converter struct {
-	src []byte
+	src        []byte
+	lookupUser func(string) (string, error)
 	// items is the flat sequence of rich_text containers, header blocks, and
 	// divider blocks in source order; blocks groups it at the end.
 	items []map[string]any
@@ -238,7 +245,7 @@ func (c *converter) plainText(parent ast.Node) (string, error) {
 			switch v.kind {
 			case tokenEmoji:
 				b.WriteString(":" + v.value + ":")
-			case tokenUser:
+			case tokenUser, tokenHandle:
 				return "", &Error{Line: c.lineOfOffset(v.offset), Detail: "a heading cannot hold a user mention (a header block is plain text); mention the person in the paragraph below"}
 			case tokenChannel:
 				return "", &Error{Line: c.lineOfOffset(v.offset), Detail: "a heading cannot hold a channel mention (a header block is plain text); name the channel in the paragraph below"}
@@ -668,6 +675,15 @@ func (c *converter) appendToken(out []map[string]any, t *token, st style) ([]map
 	switch t.kind {
 	case tokenUser:
 		el = map[string]any{"type": "user", "user_id": t.value}
+	case tokenHandle:
+		if c.lookupUser == nil {
+			return nil, &Error{Line: c.lineOfOffset(t.offset), Detail: fmt.Sprintf("<@%s> needs a user directory lookup; use <@Uxxx> with --print-payload", t.value)}
+		}
+		id, err := c.lookupUser(t.value)
+		if err != nil {
+			return nil, err
+		}
+		el = map[string]any{"type": "user", "user_id": id}
 	case tokenChannel:
 		el = map[string]any{"type": "channel", "channel_id": t.value}
 	case tokenBroadcast:
@@ -676,7 +692,7 @@ func (c *converter) appendToken(out []map[string]any, t *token, st style) ([]map
 		// The emoji element has no style field.
 		return append(out, map[string]any{"type": "emoji", "name": t.value}), nil
 	case tokenBadMention:
-		return nil, &Error{Line: c.lineOfOffset(t.offset), Detail: fmt.Sprintf("@%s is not resolvable here; mention people as <@Uxxx>. Get the id with 'slack user info <@name or email> --fields id,name': a name several people share fails with ambiguous_user and lists them, and a deactivated account's row carries deleted: true", t.value)}
+		return nil, &Error{Line: c.lineOfOffset(t.offset), Detail: fmt.Sprintf("%s is not a valid user mention; use <@handle> with the exact Slack handle or <@Uxxx>. Get the ID with 'slack user info <@name or email> --fields id,name'", t.value)}
 	default:
 		return nil, &Error{Line: c.lineOfOffset(t.offset), Detail: "unknown token"}
 	}

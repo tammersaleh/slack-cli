@@ -617,14 +617,14 @@ The CLI converts the Markdown to a `header` block per heading, a `divider`
 block per horizontal rule, and one `rich_text` block per run of content
 between them, then runs it through
 the same shape validation as hand-written JSON. `--print-payload` prints the
-converted `{"blocks":[...]}` (plus `attachments` with `--table`) and creates
-nothing - use it to inspect a conversion. `--table` composes: Markdown body
+converted `{"blocks":[...]}` (plus `attachments` with `--table`) without
+calling Slack. Use `<@U01XYZ>` or `<@W01XYZ>` for user mentions in a preview. `--table` composes: Markdown body
 plus a table attachment.
 
 Supported:
 
 - Paragraphs. A line break inside a paragraph (soft or hard) stays a line break. Every paragraph that has something after it ends with `\n`, so a Markdown paragraph break is at least a line break in Slack.
-- Headings: `#`, `##`, `###` (and Setext) become `header` blocks at level 1, 2, 3 - the composer's big, medium, and small headings. `####` and deeper clamp to 3. Header text is plain text: bold, italic, strike, and code inside a heading flatten to their text, `:emoji:` stays as `:emoji:` text (the block carries `emoji: true`). A link, bare URL, email, `<@U…>`, `<#C…>`, or `@here` inside a heading is rejected - a header cannot carry them, so put them in the paragraph below.
+- Headings: `#`, `##`, `###` (and Setext) become `header` blocks at level 1, 2, 3 - the composer's big, medium, and small headings. `####` and deeper clamp to 3. Header text is plain text: bold, italic, strike, and code inside a heading flatten to their text, `:emoji:` stays as `:emoji:` text (the block carries `emoji: true`). A link, bare URL, email, user mention, channel mention, or broadcast inside a heading is rejected - a header cannot carry them, so put them in the paragraph below.
 - Horizontal rules: `---`, `***`, `___` (any CommonMark thematic break) become `divider` blocks, the composer's own horizontal rule. Put a blank line between a paragraph and `---`; `Title` directly followed by `---` is a Setext heading.
 - `- ` / `* ` bullets and `1.` ordered lists, nested to three levels by indentation. An ordered list may start at any number; numbering continues across a nested list.
 - `**bold**`, `*italic*`, `~~strike~~` (two tildes, GFM), `` `code` ``. Single `*` is italic, Markdown semantics - not Slack mrkdwn, where it is bold.
@@ -632,7 +632,7 @@ Supported:
 - `> ` quotes holding paragraphs, lists, and code blocks. A quoted list or code block becomes a sibling `rich_text_list` / `rich_text_preformatted` with `border: 1`, which Slack renders under the same left bar as the quote text. The compose box ignored `offset` on a bordered ordered list (rendered `1.` for `offset: 2`), so a quoted ordered list may lose its start number.
 - `[text](https://url)`, bare URLs, `<https://url>`, emails. Links must be absolute http, https, or mailto. Link titles and formatting inside the link text are dropped (Slack `link` elements hold plain text).
 - `:emoji:` and `:emoji::skin-tone-3:`.
-- `<@U01XYZ>` / `<@W01XYZ>` user mentions, `<#C01ABC>` / `<#C01ABC|name>` channel mentions (the label is dropped), `@here` / `@channel` / `@everyone`.
+- `<@handle>` and `<@U01XYZ>` / `<@W01XYZ>` user mentions, `<#C01ABC>` / `<#C01ABC|name>` channel mentions (the label is dropped), `@here` / `@channel` / `@everyone`.
 - Backslash escapes: `\*`, `\:`, `\@`, `\<` stay literal, as does anything inside a code span or code block.
 
 The only things dropped are the ones named above: heading levels past 3,
@@ -640,7 +640,7 @@ formatting inside a heading, fence language, link title, link-text
 formatting, and the `<#C|label>` label.
 Everything else outside the subset is rejected with `invalid_markdown` and a
 line number:
-`@name` mentions (write `<@Uxxx>`; see below for getting the id), images, HTML, pipe tables (use `--table`), a
+bare `@name` mentions (write `<@handle>` or `<@Uxxx>`), images, HTML, pipe tables (use `--table`), a
 list nested more than three deep, a list item with more than one paragraph,
 a quote inside a quote, a mention or emoji
 inside link text, a link or mention inside a heading, a heading or
@@ -648,7 +648,9 @@ horizontal rule inside a quote or list item, a relative or
 non-http(s)/mailto link, and an empty heading, list item, quote, or code
 block (Slack rejects an empty text inline).
 
-Get a mention id from `user info`, by name, handle, or email:
+Write `<@first.last>` to mention a person by their Slack `name` field.  The draft uses the session user directory for an exact, case-insensitive handle match.  The handle can contain letters, digits, `.`, `_`, and `-`.  A missing or ambiguous handle stops the draft write with `user_not_found` or `ambiguous_user`.
+
+Use `user info` to get a handle or ID from a display name or email:
 
 ```
 slack user info '@Alice Adams' --fields id,name

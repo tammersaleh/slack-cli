@@ -2851,7 +2851,7 @@ as caller-supplied JSON. Blank stdin with
 attachments-only draft); non-blank stdin that converts to nothing is
 `invalid_markdown`. The parser is goldmark (CommonMark) with the GFM
 strikethrough, linkify, and table extensions, plus inline parsers for the
-Slack tokens. Every conversion is deterministic.
+Slack tokens. Conversion is deterministic for a given user directory.
 
 | Markdown | rich_text |
 |---|---|
@@ -2866,7 +2866,7 @@ Slack tokens. Every conversion is deterministic.
 | `**x**` `*x*` `~~x~~` `` `x` `` | text `style` bold / italic / strike / code, merged across nesting |
 | `[t](url)`, bare URL, `<url>`, email | `link` with `url`, `text` when it differs, inherited bold/italic/strike; title and formatting inside the label dropped |
 | `:name:`, `:name::skin-tone-N:` | `emoji` |
-| `<@Uxxx>` / `<@Wxxx>` | `user` |
+| `<@Uxxx>` / `<@Wxxx>`, `<@handle>` | `user` |
 | `<#Cxxx>` / `<#Cxxx\|label>` | `channel`; label dropped |
 | `@here` `@channel` `@everyone` | `broadcast` |
 | `\*` `\:` `\@` `\<`, code spans | literal text |
@@ -2888,12 +2888,12 @@ converter defect.
 
 Rejected with `invalid_markdown` (exit 1), detail prefixed `line N:`:
 
-- `@name` and `<@name>` where the name is not a `U`/`W` id - "mention people as `<@Uxxx>`". The detail tells the caller to get the id with `slack user info <@name or email> --fields id,name`. That lookup prefers the active account, fails with `ambiguous_user` when several people share the name, and prints `deleted: true` on a deactivated account's row (see "User names" under "Name Resolution"). `draft create` and `draft update` do not check a mentioned id themselves: a `<@Uxxx>` naming a deactivated account is staged as written. The converter does not resolve `@name` itself: it makes no network calls, and it cannot tell where a multi-word name ends in prose.
+- Bare `@name`. Write `<@handle>` for a user handle or `<@Uxxx>` / `<@Wxxx>` for a user ID. Bracketed handles with whitespace or punctuation outside `.`, `_`, and `-` are rejected.
 - Image, HTML block, inline HTML, pipe table (points at `--table`).
 - A list nested deeper than indent 2, a list item holding more than one paragraph, a quote inside a quote, a quote holding anything but paragraphs, lists, and code blocks.
 - A mention, channel, emoji, or image inside link text (Slack `link` elements hold text only).
 - An empty `-` list item, an item whose only content is a nested list, an empty `>` quote, or an empty code block: `drafts.create` rejects an empty text inline with `invalid_message` (verified live 2026-10-16), so these can be neither kept nor dropped. An empty heading likewise (a header with empty text is `invalid_message`, 2026-11-06).
-- A link, bare URL, email, `<@Uxxx>`, `<#Cxxx>`, or `@here`/`@channel`/`@everyone` inside a heading: `header` text is `plain_text` and cannot carry them, and dropping a URL or mention is content loss.
+- A link, bare URL, email, user or channel mention, or broadcast inside a heading: `header` text is `plain_text` and cannot carry them, and dropping a URL or mention is content loss.
 - A heading or a horizontal rule inside a quote or a list item (header and divider blocks are top-level only).
 - A link whose URL is not absolute `http`, `https`, or `mailto`.
 
@@ -2903,12 +2903,15 @@ opening colon and after the closing one is not a letter, digit, or `_`
 character is not a letter, digit, `_`, or `<` (`alice@example.com` is an
 email, which linkify turns into a `mailto:` link).
 
+`<@handle>` matches the Slack user `name` field exactly and case-insensitively.  Handles use ASCII letters, digits, `.`, `_`, and `-`.  For example, write `Hi <@first.last>, welcome.`  The syntax selects a user even when a user group uses the same handle.  The session resolver uses its cached user directory and fetches it through `users.list` if needed.  An active account wins over a deactivated account with the same handle.  A missing handle is `user_not_found`.  An unresolved tie is `ambiguous_user`.  A directory failure keeps its error code.  Each failure stops create or update before any draft write.  User ID mentions are staged as written without a lookup.
+
 `--print-payload` requires `--markdown` and rejects `--at`,
 `--date-scheduled`, `--thread`, `--broadcast`, and `--file` (on `update`: any
 schedule flag, `--file`, and `--no-files`) as `invalid_input`. It converts, applies `--table`, validates, prints
 one row - `{"blocks":[...]}` plus `"attachments"` when present - and the
 `_meta` trailer, and makes no API call: recipients and the draft id are
-accepted syntactically but never resolved. On `update` it shows what this
+accepted syntactically but never resolved. User mentions in a preview require
+`<@Uxxx>` or `<@Wxxx>`. A symbolic mention is `invalid_markdown`. On `update` it shows what this
 invocation would submit, not the merged draft, so preserved attachments
 are not shown.
 
@@ -3018,9 +3021,9 @@ $ slack draft create @alice --file a.png --file b.png
 Errors:
 
 - `channel_not_found` (exit 1): No channel matching the input.
-- `user_not_found` (exit 1): One or more user recipients matched no user (the message lists every unresolved input).
-- `ambiguous_user` (exit 1): A user recipient's name matches several users of equal rank. Reported for the first such recipient, with its `candidates`. No write is made.
-- Any other code from resolving a recipient (`invalid_auth`, `rate_limited`, `timeout`, `enterprise_is_restricted`, ...): the lookup failed. No write is made.
+- `user_not_found` (exit 1): A Markdown user handle matched no user, or one or more recipient inputs matched no user (the message lists every unresolved recipient).
+- `ambiguous_user` (exit 1): A Markdown user handle or recipient name matches several users of equal rank. Reported for the first such input, with its `candidates`. No write is made.
+- Any other code from resolving a Markdown user handle or a recipient (`invalid_auth`, `rate_limited`, `timeout`, `enterprise_is_restricted`, ...): the lookup failed. No write is made.
 - `missing_blocks` (exit 1): Nothing piped on stdin, no `--table`, and no `--file`.
 - `invalid_markdown` (exit 1): With `--markdown`, the body uses a construct outside the subset above; the detail names the line.
 - `invalid_blocks` (exit 1): stdin isn't a blocks array or `{blocks, attachments}` object, a top-level block isn't `rich_text`, `header`, or `divider`, a `header` lacks `plain_text` text or has empty text or a `level` that isn't an integer of at least 1, a caller-supplied attachment block isn't a `table` (a `data_table` is rejected - not draftable), or the draft has no renderable content (no non-empty `rich_text` body, no `header`, no `divider`, no table attachment, and no `--file`).
@@ -3033,7 +3036,7 @@ Errors:
 
 Local validation enforces: stdin parses as a blocks array or a `{blocks, attachments}` object; every top-level block is `rich_text`, `header`, or `divider`; a `header` has `text` `{"type":"plain_text","text":<non-empty>}` and, when present, an integer `level` of at least 1 (no upper bound - the composer emits 1 through 3, and the API stores 4, which Desktop renders as the small heading; `emoji` and a server-assigned `block_id` pass through); a `divider` needs only its `type` (every other field, including a server-assigned `block_id`, passes through); caller-supplied attachment blocks are `table` (`data_table` is rejected - not draftable); and the draft has renderable content (a non-empty `rich_text` block, a `header`, a `divider`, a table attachment, or a `--file` - a header-only draft and a divider-only draft both survive reconciliation, measured 2026-11-06). A `header` is an absorption boundary: a `rich_text_section` without a trailing `\n` followed by a header and then a list is accepted, since Desktop renders it as paragraph, heading, bullet with no glue (inspected 2026-11-06). A `divider` is not yet treated as one (pending a Desktop check), so the section-before-container state carries across it and `[section without "\n", divider, list]` is rejected. The same section directly before a list, in one `rich_text` or across adjacent `rich_text` blocks, is still rejected. Slack's API accepts other top-level block types, but the Drafts compose editor strips them on open - so the CLI rejects them locally and steers tables into `attachments`, where they survive. Semantic errors inside blocks (required subfields, unknown inline types) defer to Slack's upstream response.
 
-Slack API: `drafts.create`, and per `--file`: `files.getUploadURLExternal`, the upload URL, `files.completeUploadExternal` (`files.delete` on cleanup)
+Slack API: `drafts.create`, `users.list` for a Markdown handle on a cache miss, and per `--file`: `files.getUploadURLExternal`, the upload URL, `files.completeUploadExternal` (`files.delete` on cleanup)
 
 #### slack draft update
 
@@ -3139,9 +3142,10 @@ Errors:
 - `invalid_blocks` (exit 1): stdin isn't a valid blocks array / `{blocks, attachments}` object, or the resulting draft has no renderable content (files included).
 - Any code from an upload step: the upload failed, its files were deleted, and nothing was written.
 - `invalid_markdown` (exit 1): With `--markdown`, the body uses a construct outside the subset (see `draft create`).
+- `user_not_found`, `ambiguous_user`, or another error from resolving a Markdown user handle (see `draft create`).
 - `not_authed` (exit 2): No session token.
 
-Slack API: `drafts.update` (or `drafts.create` on auto-replace), and per `--file` the same upload calls as `draft create`
+Slack API: `drafts.update` (or `drafts.create` on auto-replace), `users.list` for a Markdown handle on a cache miss, and per `--file` the same upload calls as `draft create`
 
 #### slack draft delete
 

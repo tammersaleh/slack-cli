@@ -25,8 +25,8 @@ func IsUserID(s string) bool { return userIDPattern.MatchString(s) }
 
 // userFileCache is the on-disk format for the user cache.
 type userFileCache struct {
-	UpdatedAt time.Time              `json:"updated_at"`
-	Users     map[string]slack.User  `json:"users"`
+	UpdatedAt time.Time             `json:"updated_at"`
+	Users     map[string]slack.User `json:"users"`
 }
 
 // ResolveUser resolves a user identifier to a Slack user ID: a profile URL or
@@ -95,6 +95,16 @@ func (r *Resolver) ResolveUser(ctx context.Context, input string) (string, error
 	return r.userIDByName(input)
 }
 
+// ResolveUserHandle resolves an exact Slack handle case-insensitively. Display
+// names and real names are never considered for this lookup.
+func (r *Resolver) ResolveUserHandle(ctx context.Context, handle string) (string, error) {
+	input := "@" + handle
+	if err := r.ensureUserCache(ctx); err != nil {
+		return "", fmt.Errorf("loading the user directory to resolve %q: %w", input, err)
+	}
+	return r.userIDByNameTier(input, true)
+}
+
 // AmbiguousUserError is a name that two or more users hold with nothing to
 // rank one above the other. Candidates are sorted by ID. It is a verdict on
 // the input, like ErrNotFound: the directory loaded and the name does not
@@ -126,10 +136,18 @@ func (e *AmbiguousUserError) Error() string {
 // The ranking reads the user records at lookup, so the answer does not depend
 // on the order users entered the cache.
 func (r *Resolver) userIDByName(input string) (string, error) {
+	return r.userIDByNameTier(input, false)
+}
+
+func (r *Resolver) userIDByNameTier(input string, handlesOnly bool) (string, error) {
 	key := strings.ToLower(strings.TrimPrefix(input, "@"))
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, tier := range [][]string{r.usersByHandle[key], r.usersByLabel[key]} {
+	tiers := [][]string{r.usersByHandle[key]}
+	if !handlesOnly {
+		tiers = append(tiers, r.usersByLabel[key])
+	}
+	for _, tier := range tiers {
 		candidates := r.activeFirst(tier)
 		switch len(candidates) {
 		case 0:

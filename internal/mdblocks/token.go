@@ -18,7 +18,8 @@ const (
 	tokenChannel                     // <#C01ABC> or <#C01ABC|label>
 	tokenBroadcast                   // @here, @channel, @everyone
 	tokenEmoji                       // :wave:, :wave::skin-tone-2:
-	tokenBadMention                  // @name or <@name> - needs an id, reported as an error
+	tokenHandle                      // <@handle>
+	tokenBadMention                  // bare @name or malformed <@...>
 )
 
 var kindToken = ast.NewNodeKind("SlackToken")
@@ -67,7 +68,7 @@ func (tokenParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.No
 	return tok
 }
 
-// parseAngle handles <@ID>, <#ID>, <#ID|label>, and the <@name> mistake.
+// parseAngle handles <@ID>, <@handle>, <#ID>, and <#ID|label>.
 func parseAngle(line []byte) (*token, int) {
 	if len(line) < 3 {
 		return nil, 0
@@ -84,9 +85,10 @@ func parseAngle(line []byte) (*token, int) {
 		if isSlackID(id, "UW") {
 			return &token{kind: tokenUser, value: id}, end + 1
 		}
-		if len(id) > 0 && !bytes.ContainsAny(body, " \t") {
-			return &token{kind: tokenBadMention, value: id}, end + 1
+		if isHandle(id) {
+			return &token{kind: tokenHandle, value: id}, end + 1
 		}
+		return &token{kind: tokenBadMention, value: string(line[:end+1])}, end + 1
 	case '#':
 		id := string(body[1:])
 		if i := bytes.IndexByte(body, '|'); i > 0 {
@@ -97,6 +99,20 @@ func parseAngle(line []byte) (*token, int) {
 		}
 	}
 	return nil, 0
+}
+
+func isHandle(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // parseEmoji handles :name: and :name::skin-tone-N:. Both outer neighbours
@@ -138,7 +154,7 @@ func emojiNameLen(b []byte) int {
 }
 
 // parseAt handles @here/@channel/@everyone and flags any other @word as a
-// mention that needs an id. A word character before the @ means an email or
+// mention that needs brackets. A word character before the @ means an email or
 // a handle glued to text, which stays literal.
 func parseAt(line []byte, prev rune) (*token, int) {
 	// A '<' before the '@' is an angle form that parseAngle already declined
@@ -158,7 +174,7 @@ func parseAt(line []byte, prev rune) (*token, int) {
 	case "here", "channel", "everyone":
 		return &token{kind: tokenBroadcast, value: word}, n
 	}
-	return &token{kind: tokenBadMention, value: word}, n
+	return &token{kind: tokenBadMention, value: string(line[:n])}, n
 }
 
 func isWord(r rune) bool {

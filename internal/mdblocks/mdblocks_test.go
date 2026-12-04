@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,17 @@ import (
 
 	"github.com/tammersaleh/slack-cli/internal/mdblocks"
 )
+
+func goldenUserLookup(handle string) (string, error) {
+	switch handle {
+	case "First.Last", "first.last":
+		return "U01XYZ", nil
+	case "bbrown-old":
+		return "W02ABC", nil
+	default:
+		return "", fmt.Errorf("unexpected handle %q", handle)
+	}
+}
 
 // TestGolden converts every testdata/*.md and compares the result, byte for
 // byte after canonical re-indentation, with the sibling .json file. Exact
@@ -35,7 +47,7 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := mdblocks.Convert(src)
+			got, err := mdblocks.ConvertWithUserLookup(src, goldenUserLookup)
 			if err != nil {
 				t.Fatalf("Convert: %v", err)
 			}
@@ -63,7 +75,7 @@ func TestGolden_TopLevelShape(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := mdblocks.Convert(src)
+			got, err := mdblocks.ConvertWithUserLookup(src, goldenUserLookup)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,6 +126,7 @@ func TestConvert_HeadingErrors(t *testing.T) {
 		{"email", "# Mail alice@example.com\n", 1, "link"},
 		{"angle autolink", "# <https://example.com>\n", 1, "link"},
 		{"user mention", "# Hi <@U01XYZ>\n", 1, "mention"},
+		{"handle mention", "# Hi <@first.last>\n", 1, "heading cannot hold a user mention"},
 		{"channel mention", "# In <#C01ABC>\n", 1, "channel"},
 		{"broadcast", "# Hey @here\n", 1, "broadcast"},
 		{"symbolic mention", "# Hi @alice\n", 1, "<@U"},
@@ -128,7 +141,10 @@ func TestConvert_HeadingErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := mdblocks.Convert([]byte(tc.src))
+			_, err := mdblocks.ConvertWithUserLookup([]byte(tc.src), func(handle string) (string, error) {
+				t.Fatalf("heading looked up handle %q", handle)
+				return "", nil
+			})
 			if err == nil {
 				t.Fatal("expected error")
 			}
@@ -382,21 +398,15 @@ func TestConvert_SetextVersusDivider(t *testing.T) {
 	}
 }
 
-// The @name rejection tells the caller how to get an id and what the lookup
-// does when the name is not one live person: it fails on a shared name and
-// marks a deactivated account.
-func TestConvert_BadMentionSaysHowToGetAnID(t *testing.T) {
+func TestConvert_BareMentionSuggestsBrackets(t *testing.T) {
 	_, err := mdblocks.Convert([]byte("hi @alice\n"))
 	var me *mdblocks.Error
 	if !errors.As(err, &me) {
 		t.Fatalf("want *mdblocks.Error, got %T: %v", err, err)
 	}
-	for _, want := range []string{"@alice is not resolvable", "<@Uxxx>", "slack user info <@name or email> --fields id,name", "ambiguous_user", "deleted: true"} {
+	for _, want := range []string{"@alice", "<@handle>", "<@Uxxx>", "slack user info <@name or email> --fields id,name"} {
 		if !strings.Contains(me.Detail, want) {
 			t.Errorf("detail should contain %q, got %q", want, me.Detail)
 		}
-	}
-	if strings.Contains(me.Detail, "duplicate account") {
-		t.Errorf("detail still warns of a deactivated duplicate winning a name lookup: %q", me.Detail)
 	}
 }

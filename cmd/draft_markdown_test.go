@@ -18,6 +18,107 @@ import (
 
 const sampleMarkdown = "# Status\n\nAll **green**.\n\n- one\n- two\n"
 
+func TestDraftMarkdownHandleMentions(t *testing.T) {
+	for _, tc := range []struct {
+		op, recipient string
+	}{
+		{"create", "#general"},
+		{"update", "Dr01234"},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			var directoryCalls atomic.Int32
+			var gotForm url.Values
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/users.list", func(w http.ResponseWriter, r *http.Request) {
+				directoryCalls.Add(1)
+				if token := requestToken(r); token != orgToken {
+					t.Errorf("users.list token = %q, want the org token", token)
+				}
+				_, _ = io.WriteString(w, `{"ok":true,"members":[{"id":"U01XYZ","name":"first.last"},{"id":"W02ABC","name":"bbrown-old"}]}`)
+			})
+			mux.HandleFunc("/api/users.conversations", func(w http.ResponseWriter, r *http.Request) {
+				if token := requestToken(r); token != teamToken {
+					t.Errorf("users.conversations token = %q, want the workspace token", token)
+				}
+				_, _ = io.WriteString(w, `{"ok":true,"channels":[{"id":"C01ABC","name":"general"}]}`)
+			})
+			existing := map[string]any{
+				"id": "Dr01234", "last_updated_ts": "1709251200.12",
+				"blocks": richTextBlocks("old"), "destinations": []map[string]any{{"channel_id": "C01ABC"}},
+			}
+			if tc.op == "update" {
+				mux.HandleFunc("/api/drafts.list", singleDraftListHandler(t, existing))
+			}
+			mux.HandleFunc("/api/drafts."+tc.op, func(w http.ResponseWriter, r *http.Request) {
+				if token := requestToken(r); token != orgToken {
+					t.Errorf("draft write token = %q, want the org token", token)
+				}
+				captureCreate(t, &gotForm)(w, r)
+			})
+
+			body := "Hi <@First.Last>, see <@bbrown-old> and <@U03ABC>.\n"
+			if _, err := runWithTwoCredentialsStdin(t, body, mux, "draft", tc.op, tc.recipient, "--markdown"); err != nil {
+				t.Fatal(err)
+			}
+			want := `[{"elements":[{"elements":[{"text":"Hi ","type":"text"},{"type":"user","user_id":"U01XYZ"},{"text":", see ","type":"text"},{"type":"user","user_id":"W02ABC"},{"text":" and ","type":"text"},{"type":"user","user_id":"U03ABC"},{"text":".","type":"text"}],"type":"rich_text_section"}],"type":"rich_text"}]`
+			if got := gotForm.Get("blocks"); got != want {
+				t.Errorf("blocks = %s, want %s", got, want)
+			}
+			if got := directoryCalls.Load(); got != 1 {
+				t.Errorf("users.list calls = %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestDraftMarkdownHandleErrorsBeforeDraftCalls(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, response, code, detail string
+		calls                              int32
+		preview                            bool
+	}{
+		{"display name only", "Hi <@alice>!", `{"ok":true,"members":[{"id":"U01XYZ","name":"different","profile":{"display_name":"alice"}}]}`, "user_not_found", "@alice", 1, false},
+		{"ambiguous handle", "Hi <@alice>!", `{"ok":true,"members":[{"id":"U01XYZ","name":"alice"},{"id":"U02ABC","name":"Alice"}]}`, "ambiguous_user", "@alice", 1, false},
+		{"directory failure", "Hi <@alice>!", `{"ok":false,"error":"missing_scope"}`, "missing_scope", "missing_scope", 1, false},
+		{"bare mention", "Hi @alice!", "", "invalid_markdown", "<@handle>", 0, false},
+		{"display name syntax", "Hi <@Alice Adams>!", "", "invalid_markdown", "line 1", 0, false},
+		{"heading", "# Hi <@alice>!", "", "invalid_markdown", "heading cannot hold a user mention", 0, false},
+		{"link label", "[Hi <@alice>](https://example.com)", "", "invalid_markdown", "link text", 0, false},
+		{"preview", "Hi <@alice>!", "", "invalid_markdown", "--print-payload", 0, true},
+	} {
+		for _, op := range []string{"create", "update"} {
+			t.Run(op+"/"+tc.name, func(t *testing.T) {
+				var calls atomic.Int32
+				h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					calls.Add(1)
+					if r.URL.Path != "/api/users.list" || tc.calls == 0 {
+						t.Errorf("unexpected call to %s", r.URL.Path)
+						http.Error(w, "unexpected call", http.StatusInternalServerError)
+						return
+					}
+					_, _ = io.WriteString(w, tc.response)
+				})
+				recipient := "C01ABC"
+				if op == "update" {
+					recipient = "Dr01234"
+				}
+				args := []string{"draft", op, recipient, "--markdown"}
+				if tc.preview {
+					args = append(args, "--print-payload")
+				}
+				out, err := runWithMockSessionStdin(t, tc.body+"\n", h, args...)
+				var oe *output.Error
+				if !errors.As(err, &oe) || oe.Err != tc.code || !strings.Contains(oe.Detail, tc.detail) {
+					t.Errorf("error = %v, want %s mentioning %q", err, tc.code, tc.detail)
+				}
+				if out != "" || calls.Load() != tc.calls {
+					t.Errorf("stdout = %q, calls = %d, want empty stdout and %d calls", out, calls.Load(), tc.calls)
+				}
+			})
+		}
+	}
+}
+
 // expectedBlocks is what the converter produces for sampleMarkdown; the cmd
 // tests assert the wire payload equals it byte for byte so a drift between
 // the converter and the form field is visible.

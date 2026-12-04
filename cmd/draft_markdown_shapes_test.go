@@ -20,7 +20,9 @@ func TestMarkdownGoldensPassValidateBlockShapes(t *testing.T) {
 	}
 	for _, in := range inputs {
 		src, _ := os.ReadFile(in)
-		blocks, err := mdblocks.Convert(src)
+		blocks, err := mdblocks.ConvertWithUserLookup(src, func(string) (string, error) {
+			return "U01XYZ", nil
+		})
 		if err != nil {
 			t.Fatalf("%s: %v", in, err)
 		}

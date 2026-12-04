@@ -1,0 +1,20 @@
+[{"type":"rich_text","elements":[
+  {"type":"rich_text_section","elements":[
+    {"type":"text","text":"Hi "},
+    {"type":"user","user_id":"U01XYZ"},
+    {"type":"text","text":", welcome.\n"}
+  ]},
+  {"type":"rich_text_list","style":"bullet","indent":0,"elements":[
+    {"type":"rich_text_section","elements":[
+      {"type":"text","text":"Ask "},
+      {"type":"user","user_id":"W02ABC","style":{"bold":true}}
+    ]}
+  ]},
+  {"type":"rich_text_quote","elements":[
+    {"type":"text","text":"For "},
+    {"type":"user","user_id":"U01XYZ"},
+    {"type":"text","text":", write <@literal> or "},
+    {"type":"text","text":"<@code>","style":{"code":true}},
+    {"type":"text","text":"."}
+  ]}
+]}]

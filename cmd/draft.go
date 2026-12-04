@@ -279,7 +279,7 @@ type DraftCreateCmd struct {
 	NoHeader      bool     `help:"With --table, treat the first row as data, not a bold header."`
 	File          []string `sep:"none" placeholder:"PATH" help:"Upload a file and attach it to the draft (repeatable; kept in flag order). Alone, it makes a file-only draft."`
 	Markdown      bool     `help:"Read Markdown on stdin instead of Block Kit JSON (see --help for the subset)."`
-	PrintPayload  bool     `help:"With --markdown, print the converted payload as JSON and create nothing."`
+	PrintPayload  bool     `help:"With --markdown, print the payload as JSON without API calls. User mentions must use IDs."`
 }
 
 func (DraftCreateCmd) Help() string {
@@ -295,12 +295,13 @@ and ordered lists nested to three levels, **bold**,
 *italic* (single star is italic, not Slack-mrkdwn bold), ~~strike~~,
 ` + "`code`" + `, fenced and indented code blocks, > quotes (holding
 paragraphs, lists, and code), [text](https://url), bare URLs, :emoji:,
-<@U01XYZ>, <#C01ABC>, @here/@channel/@everyone. Heading levels past 3,
+<@U01XYZ>, <@handle>, <#C01ABC>, @here/@channel/@everyone. Heading levels past 3,
 formatting inside headings and link text, code-fence language tags, link
-titles, and <#C01ABC|label> labels are dropped. Anything else - @name
-mentions (use <@Uxxx>), images, HTML, pipe tables (use --table) - is
+titles, and <#C01ABC|label> labels are dropped. Anything else - bare @name
+mentions (use <@handle> or <@Uxxx>), images, HTML, pipe tables (use --table) - is
 rejected with invalid_markdown and a line number rather than dropped.
---print-payload prints the converted payload and creates nothing.
+<@handle> matches a person's exact Slack handle, case-insensitively,
+in the session user directory. Use <@Uxxx> or <@Wxxx> with --print-payload.
 
   cat body.md | slack draft create '#general' --markdown
   cat body.md | slack draft create '#general' --markdown --print-payload | jq .blocks
@@ -369,7 +370,9 @@ func (c *DraftCreateCmd) Run(cli *CLI) error {
 		return err
 	}
 
-	payload, err := readDraftPayload(cli, c.Markdown)
+	session := draftSession{cli: cli}
+	defer session.close()
+	payload, err := readDraftPayload(cli, c.Markdown, session.mentionLookup(c.PrintPayload))
 	if err != nil {
 		return err
 	}
@@ -401,14 +404,12 @@ func (c *DraftCreateCmd) Run(cli *CLI) error {
 
 	// The internal drafts.create endpoint needs a session (xoxc-) token. Build
 	// that client first so a non-session token fails fast, before resolution.
-	client, err := cli.NewSessionClient()
+	client, err := session.open()
 	if err != nil {
 		return err
 	}
 	// NewClient below (channel-name path only) overwrites the auth method
-	// captured by NewSessionClient. The only auth-classified call here is
-	// drafts.create on the session client, so its re-auth hint must reflect
-	// the session token.
+	// captured by NewSessionClient. Restore it for the session writes.
 	sessionAuthMethod := cli.authMethod
 
 	channels, users, derr := splitRecipients(c.Recipients)
@@ -440,10 +441,14 @@ func (c *DraftCreateCmd) Run(cli *CLI) error {
 		cli.authMethod = sessionAuthMethod
 		resolverClient = pubClient
 	}
-	r := cli.NewResolver(resolverClient)
+	r := session.resolver
+	if r == nil || resolverClient != client {
+		r = cli.NewResolver(resolverClient)
+	} else {
+		cli.resolver = r
+	}
 	p := cli.NewPrinter()
-	ctx, cancel := cli.Context()
-	defer cancel()
+	ctx := session.context()
 
 	// A failed lookup is classified against the credential it ran on.
 	var dest destination
@@ -511,7 +516,7 @@ type DraftUpdateCmd struct {
 	File          []string `sep:"none" placeholder:"PATH" help:"Upload a file and replace the draft's files with it (repeatable; kept in flag order). Without --file the draft's files are kept."`
 	NoFiles       bool     `help:"Remove every file from the draft. The files themselves are not deleted."`
 	Markdown      bool     `help:"Read Markdown on stdin instead of Block Kit JSON; replaces the blocks, keeps attachments."`
-	PrintPayload  bool     `help:"With --markdown, print the converted payload as JSON and update nothing."`
+	PrintPayload  bool     `help:"With --markdown, print the payload as JSON without API calls. User mentions must use IDs."`
 }
 
 func (DraftUpdateCmd) Help() string {
@@ -524,6 +529,7 @@ clears attachments. --table replaces the attachments with a table built
 from a CSV/TSV file. Same rich_text-only rule for top-level blocks as draft
 create. --print-payload prints what this invocation would submit (not the
 merged draft - the existing draft is not fetched) and updates nothing.
+Use <@Uxxx> or <@Wxxx> for user mentions with --print-payload.
 
 Files are a third independent field: with no file flag the draft's files
 are kept, --file PATH (repeatable) uploads and replaces them with the given
@@ -587,7 +593,9 @@ func (c *DraftUpdateCmd) Run(cli *CLI) error {
 
 	// stdin payload (blocks and/or attachments); absent fields keep their
 	// existing values.
-	payload, err := readDraftPayload(cli, c.Markdown)
+	session := draftSession{cli: cli}
+	defer session.close()
+	payload, err := readDraftPayload(cli, c.Markdown, session.mentionLookup(c.PrintPayload))
 	if err != nil {
 		return err
 	}
@@ -604,13 +612,12 @@ func (c *DraftUpdateCmd) Run(cli *CLI) error {
 		return printPayload(cli, payload)
 	}
 
-	client, err := cli.NewSessionClient()
+	client, err := session.open()
 	if err != nil {
 		return err
 	}
 	p := cli.NewPrinter()
-	ctx, cancel := cli.Context()
-	defer cancel()
+	ctx := session.context()
 
 	existing, err := findDraftByID(ctx, client, c.DraftID)
 	if err != nil {
@@ -1208,7 +1215,7 @@ func readPipedStdin(cli *CLI) ([]byte, error) {
 // draft). With markdown set, stdin is Markdown and is converted to a bare
 // blocks array first; the result goes through the same shape validation as
 // caller-supplied JSON.
-func readDraftPayload(cli *CLI, markdown bool) (draftPayload, error) {
+func readDraftPayload(cli *CLI, markdown bool, lookup func(string) (string, error)) (draftPayload, error) {
 	raw, err := readPipedStdin(cli)
 	if err != nil {
 		return draftPayload{}, err
@@ -1217,8 +1224,12 @@ func readDraftPayload(cli *CLI, markdown bool) (draftPayload, error) {
 		return draftPayload{}, nil
 	}
 	if markdown {
-		blocks, err := mdblocks.Convert(raw)
+		blocks, err := mdblocks.ConvertWithUserLookup(raw, lookup)
 		if err != nil {
+			var markdownErr *mdblocks.Error
+			if !errors.As(err, &markdownErr) {
+				return draftPayload{}, err
+			}
 			return draftPayload{}, &output.Error{
 				Err:    "invalid_markdown",
 				Detail: err.Error(),
@@ -1232,7 +1243,7 @@ func readDraftPayload(cli *CLI, markdown bool) (draftPayload, error) {
 }
 
 // markdownHint summarizes the Markdown subset for the invalid_markdown error.
-const markdownHint = "Supported: paragraphs, headings (# ## ### become header blocks; no links or mentions inside), horizontal rules (--- becomes a divider block), bullet/ordered lists nested to 3 levels, **bold**, *italic*, ~~strike~~, `code`, fenced code, > quotes (may hold lists and code), [text](https://url), :emoji:, <@Uxxx>, <#Cxxx>, @here. Use --print-payload to inspect the conversion."
+const markdownHint = "Supported: paragraphs, headings (# ## ### become header blocks; no links or mentions inside), horizontal rules (--- becomes a divider block), bullet/ordered lists nested to 3 levels, **bold**, *italic*, ~~strike~~, `code`, fenced code, > quotes (may hold lists and code), [text](https://url), :emoji:, <@handle>, <@Uxxx>, <#Cxxx>, @here. Use IDs for user mentions with --print-payload."
 
 // parseDraftPayload accepts either a bare blocks array or a {blocks,
 // attachments} object and shape-validates whatever is present.
