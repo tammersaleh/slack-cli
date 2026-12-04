@@ -2,6 +2,7 @@ package mdblocks
 
 import (
 	"bytes"
+	"strings"
 	"unicode"
 
 	"github.com/yuin/goldmark/ast"
@@ -82,7 +83,7 @@ func parseAngle(line []byte) (*token, int) {
 	switch body[0] {
 	case '@':
 		id := string(body[1:])
-		if isSlackID(id, "UW") {
+		if isUserID(id) {
 			return &token{kind: tokenUser, value: id}, end + 1
 		}
 		if isHandle(id) {
@@ -113,6 +114,15 @@ func isHandle(s string) bool {
 		}
 	}
 	return true
+}
+
+// isUserID reports whether id is a user ID and not an all-caps handle such
+// as WILL. A Slack user ID holds a digit or is at least nine characters long.
+func isUserID(id string) bool {
+	if !isSlackID(id, "UW") {
+		return false
+	}
+	return len(id) >= 9 || strings.ContainsAny(id, "0123456789")
 }
 
 // parseEmoji handles :name: and :name::skin-tone-N:. Both outer neighbours

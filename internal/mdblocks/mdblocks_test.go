@@ -410,3 +410,39 @@ func TestConvert_BareMentionSuggestsBrackets(t *testing.T) {
 		}
 	}
 }
+
+// An all-caps handle starting with U or W must not pass as a user ID. A Slack
+// ID holds a digit or is at least nine characters long.
+func TestConvert_UppercaseHandleIsLookedUpNotTakenAsID(t *testing.T) {
+	var looked []string
+	lookup := func(handle string) (string, error) {
+		looked = append(looked, handle)
+		return "U09ZZZ", nil
+	}
+	cases := []struct {
+		src    string
+		lookup bool
+	}{
+		{"hi <@WILL>\n", true},
+		{"hi <@ULRICH>\n", true},
+		{"hi <@U01XYZ>\n", false},
+		{"hi <@UABCDEFGH>\n", false},
+		{"hi <@W02ABC>\n", false},
+	}
+	for _, tc := range cases {
+		looked = nil
+		out, err := mdblocks.ConvertWithUserLookup([]byte(tc.src), lookup)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+		if got := len(looked) == 1; got != tc.lookup {
+			t.Errorf("%q: lookup calls = %v, want lookup=%v", tc.src, looked, tc.lookup)
+		}
+		if tc.lookup && !strings.Contains(string(out), `"user_id":"U09ZZZ"`) {
+			t.Errorf("%q: output lacks the looked-up id: %s", tc.src, out)
+		}
+	}
+	if _, err := mdblocks.Convert([]byte("hi <@WILL>\n")); err == nil {
+		t.Error("<@WILL> with no lookup: want an error, got a fake user id")
+	}
+}

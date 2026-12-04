@@ -632,7 +632,7 @@ Supported:
 - `> ` quotes holding paragraphs, lists, and code blocks. A quoted list or code block becomes a sibling `rich_text_list` / `rich_text_preformatted` with `border: 1`, which Slack renders under the same left bar as the quote text. The compose box ignored `offset` on a bordered ordered list (rendered `1.` for `offset: 2`), so a quoted ordered list may lose its start number.
 - `[text](https://url)`, bare URLs, `<https://url>`, emails. Links must be absolute http, https, or mailto. Link titles and formatting inside the link text are dropped (Slack `link` elements hold plain text).
 - `:emoji:` and `:emoji::skin-tone-3:`.
-- `<@handle>` and `<@U01XYZ>` / `<@W01XYZ>` user mentions, `<#C01ABC>` / `<#C01ABC|name>` channel mentions (the label is dropped), `@here` / `@channel` / `@everyone`.
+- `<@handle>` (write it in lowercase) and `<@U01XYZ>` / `<@W01XYZ>` user mentions, `<#C01ABC>` / `<#C01ABC|name>` channel mentions (the label is dropped), `@here` / `@channel` / `@everyone`.
 - Backslash escapes: `\*`, `\:`, `\@`, `\<` stay literal, as does anything inside a code span or code block.
 
 The only things dropped are the ones named above: heading levels past 3,
