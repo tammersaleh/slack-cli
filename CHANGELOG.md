@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.1.0](https://github.com/tammersaleh/slack-cli/compare/v7.0.0...v7.1.0) (2026-12-04)
+
+
+### Features
+
+* resolve handles in draft Markdown mentions ([e288f9c](https://github.com/tammersaleh/slack-cli/commit/e288f9cdfba4578464eb642d8d5a4c2c3745e1f3))
+
+
+### Bug Fixes
+
+* look up an all-caps handle instead of taking it as a user ID ([935984d](https://github.com/tammersaleh/slack-cli/commit/935984d23524ffac136e6b0c27a1fe586faa5402))
+
 ## [7.0.0](https://github.com/tammersaleh/slack-cli/compare/v6.2.1...v7.0.0) (2026-12-01)
 
 
