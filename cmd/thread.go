@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"regexp"
+
 	"github.com/slack-go/slack"
 	"github.com/tammersaleh/slack-cli/internal/output"
 )
@@ -11,19 +13,19 @@ type ThreadCmd struct {
 
 type ThreadListCmd struct {
 	Args   []string `arg:"" optional:"" name:"args" help:"Channel + parent timestamp, or a message URL."`
-	Limit  int      `help:"Page size." default:"50"`
-	Cursor string   `help:"Continue from previous page."`
+	Limit  int      `help:"Replies per page (max: 200)." default:"50"`
+	Cursor string   `help:"Resume after the reply timestamp in next_cursor."`
 	All    bool     `help:"Fetch all pages."`
 }
 
 func (ThreadListCmd) Help() string {
-	return `List replies in a thread. Two forms:
+	return `List replies oldest first, with the parent included on the first page. Two forms:
 
   slack thread list <channel> <parent-ts>   # channel + parent timestamp
   slack thread list <message-url>             # a Slack message permalink
 
 A link to any reply works too: its thread_ts resolves to the parent, so
-you get the whole thread.`
+you get the same thread. Use --all for every page.`
 }
 
 func (c *ThreadListCmd) Run(cli *CLI) error {
@@ -35,13 +37,32 @@ func (c *ThreadListCmd) Run(cli *CLI) error {
 	if err != nil {
 		return &output.Error{Err: "invalid_input", Detail: err.Error(), Code: output.ExitGeneral}
 	}
+	if !threadTimestampRE.MatchString(ref.ts) {
+		return &output.Error{
+			Err:    "invalid_input",
+			Detail: "Parent timestamp must use Slack's seconds.microseconds format",
+			Input:  ref.ts,
+			Code:   output.ExitGeneral,
+		}
+	}
+
+	p := cli.NewPrinter()
+	if c.Cursor != "" && !threadTimestampAfter(c.Cursor, ref.ts) {
+		err := &output.Error{
+			Err:    "invalid_cursor",
+			Detail: "Thread cursor must be a Slack reply timestamp after the parent",
+			Hint:   "Rerun without --cursor or use the next_cursor from this thread.",
+			Code:   output.ExitGeneral,
+		}
+		_ = p.PrintMeta(output.Meta{Error: err.Err})
+		return err
+	}
 
 	client, err := cli.NewClient()
 	if err != nil {
 		return err
 	}
 
-	p := cli.NewPrinter()
 	r := cli.NewResolver(client)
 	ctx, cancel := cli.Context()
 	defer cancel()
@@ -55,38 +76,58 @@ func (c *ThreadListCmd) Run(cli *CLI) error {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	// The not-found checks describe the thread as a whole, so they run
-	// against the first page only - a later page is a continuation, not a
-	// verdict on whether the thread exists. Running them here, before any
-	// message is printed, keeps a not-found from cutting a stream in half.
-	firstPage := true
-
 	fetch := func(cursor string) ([]slack.Message, string, error) {
-		msgs, hasMore, nextCursor, err := client.Bot().GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
+		oldest := cursor
+		if cursor == "" {
+			oldest = ref.ts
+		}
+		// Slack's oldest-first cursor skips the reply at the page boundary.
+		// Start each request strictly after the last reply we emitted.
+		msgs, hasMore, slackCursor, err := client.Bot().GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{
 			ChannelID: channelID,
 			Timestamp: ref.ts,
 			Limit:     limit,
-			Cursor:    cursor,
+			Oldest:    oldest,
 		})
 		if err != nil {
 			return nil, "", err
 		}
 
-		if firstPage {
-			firstPage = false
+		replies := msgs
+		hasParent := len(msgs) > 0 && msgs[0].Timestamp == ref.ts
+		if hasParent {
+			replies = msgs[1:]
+		}
+		// The not-found checks describe the whole thread, so run them only
+		// when starting from the parent, including on a retry of page one.
+		if cursor == "" {
 			if len(msgs) == 0 {
 				return nil, "", output.ThreadNotFoundNoMessage(ref.channel, ref.ts)
 			}
-			// Slack returns the parent as the sole message when there are no replies.
+			if !hasParent {
+				return nil, "", threadPaginationError("Slack omitted the parent from the first page")
+			}
 			if len(msgs) == 1 && msgs[0].ReplyCount == 0 {
 				return nil, "", output.ThreadNotFoundNoReplies(ref.ts)
 			}
+		} else {
+			msgs = replies
 		}
 
-		if !hasMore {
-			nextCursor = ""
+		last := oldest
+		for _, reply := range replies {
+			if !threadTimestampAfter(reply.Timestamp, last) {
+				return nil, "", threadPaginationError("Slack returned a reply timestamp that is invalid or out of order")
+			}
+			last = reply.Timestamp
 		}
-		return msgs, nextCursor, nil
+		if !hasMore && slackCursor == "" {
+			return msgs, "", nil
+		}
+		if len(replies) == 0 {
+			return nil, "", threadPaginationError("Slack indicated more pages without returning a reply")
+		}
+		return msgs, last, nil
 	}
 
 	return streamPages(ctx, cli, p, "conversations.replies", c.Cursor, c.All, fetch, func(msgs []slack.Message) error {
@@ -99,4 +140,22 @@ func (c *ThreadListCmd) Run(cli *CLI) error {
 		}
 		return nil
 	})
+}
+
+var threadTimestampRE = regexp.MustCompile(`^(0|[1-9][0-9]*)\.[0-9]{6}$`)
+
+// Compare seconds by digit count first, then compare the fixed-point strings.
+// Floating point can round different Slack microsecond timestamps to one value.
+func threadTimestampAfter(ts, bound string) bool {
+	return threadTimestampRE.MatchString(ts) &&
+		(len(ts) > len(bound) || (len(ts) == len(bound) && ts > bound))
+}
+
+func threadPaginationError(detail string) *output.Error {
+	return &output.Error{
+		Err:      "pagination_error",
+		Detail:   detail,
+		Endpoint: "conversations.replies",
+		Code:     output.ExitGeneral,
+	}
 }

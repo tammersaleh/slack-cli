@@ -496,7 +496,7 @@ Details are in `docs/auth.md`, `docs/saved-items.md`, and `docs/draft-internals.
 - Slack's page-number APIs wrap to page 1 after page 100. `pageCursorFetch` refuses a page above `slackMaxPage` before the request with a terminal `search_page_limit` or `file_page_limit`.
 - `_meta.total` on the page-number commands is Slack's `paging.total` from the first page fetched (`pageWalk.report()`). The CLI does not compare it to rows emitted.
 - `filter_exhaustive` in the trailer is true only when a client-side filter (`--query`, `--has-unread`) saw every page. `withClientSideFilter()` attaches it to every trailer, failures included. Both filters imply a full walk on the member-only default, never under `--include-non-member` or `--cursor`.
-- Pagination cursors pass Slack's tokens through unchanged. For page-number APIs (`search.messages`, `search.files`, `files.list`), the cursor is the raw next page number as a string; `parsePageCursor` in cmd/search.go handles it.
+- Pass Slack-minted cursors through unchanged.  Page-number APIs (`search.messages`, `search.files`, `files.list`) use the next page number via `parsePageCursor` in cmd/search.go.  `thread list` uses the last reply timestamp.
 - Resumability needed no change for the new codes: `IsNonResumablePageError` only ever answers true for typed Slack errors, so `timeout`/`http_error`/`parse_error`/`unknown_error` all keep `has_more:true` plus the failed page's cursor - correct in each case (a deadline says nothing about the cursor, a 500 clears, a captive portal clears).
 
 Details are in `docs/pagination.md`.
@@ -551,6 +551,7 @@ Details are in `docs/resolver.md`.
 - `message list` sends `oldest`/`latest` on every `conversations.history` request of a walk: the bounds are paging state, not a first-page filter. When `oldest` is set and `latest` is not, the command sends `latest=9999999999.999999` (`historyOpenLatest`, cmd/message.go) so every mode is one newest-first stream. `historyWindowMux` in `cmd/message_test.go` encodes the measured semantics.
 - ts-shaped commands (`message get`, `reaction list`, `thread list`) take `Args []string` parsed by `cmd/msgref.go`. Channel mode is `<channel> <ts>...`. URL mode is all message permalinks and may span channels. Mixing or empty is `invalid_input` before any API call. They always emit `channel_id`. `message permalink` is not URL-enabled.
 - `conversations.history` never returns thread replies. `message get` falls back through `findThreadReply` (cmd/message.go): `chat.getPermalink` for the parent `thread_ts`, then `conversations.replies`, scanning for the exact ts because the parent is always prepended. Only `message_not_found`/`thread_not_found` collapse to the not-found row.
+- `thread list` sends exclusive `oldest` on every request, starting at the parent and continuing at the last reply.  The fetch closure drops the repeated parent on continuation pages and rejects replies that fail to advance before emitting the page.
 
 Details are in `docs/messages.md`.
 

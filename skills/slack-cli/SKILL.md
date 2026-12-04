@@ -69,6 +69,7 @@ Common errors and their recovery:
 | `invalid_timestamp` | RFC 3339, `YYYY-MM-DD`, or raw Slack ts (`1713300000.123456`). Match the `hint`. |
 | `invalid_blocks` / `missing_blocks` | Pipe Markdown with `--markdown`, or Block Kit JSON whose top-level blocks are `rich_text`, `header`, or `divider`. See draft docs below. A draft with `--file` needs no body. |
 | `rate_limited` | Exit 3. Pages are retried automatically; if it still fails, resume from `_meta.next_cursor` after a wait. `user info` lookups, internal reads (`section list`, `draft list`, `saved counts`, `channel managers`), the name lookups in `section channels`/`find`, `section move`/`rename`/`emoji`, and `activity clear`/`unclear` are retried too. Other single-shot commands (`message get`, `reaction list`, `channel info`, `file info`) and creates and draft and list writes are not: wait (`detail` names Slack's `Retry-After` when it sent one) and rerun. Slack's raw `ratelimited` string is always reported as `rate_limited` |
+| `pagination_error` | Slack returned a repeated cursor or a thread page that cannot continue in reply order. Check the trailer. |
 | `invalid_cursor` | The cursor is void. Rerun without `--cursor`; a cursor only works for the same command, flags, and workspace that produced it |
 | `search_page_limit` / `file_page_limit` | The run asked for a page above 100, the last one Slack serves (10,000 results at `--limit 100`). Terminal, no cursor. Search: split the query with `before:`/`after:` and run each window with `--all --limit 100`. `file list`: narrow with `--channel`, `--user`, or `--types` |
 | `timeout` | The `--timeout` budget expired. Raise it, drop it, or resume from `_meta.next_cursor` |
@@ -142,24 +143,17 @@ slack message list https://acme.slack.com/archives/C01ABC --after 2026-04-01 --h
 
 ### Threads
 
-```
-slack thread list <channel> <ts> [--limit N]
-slack thread list <message-url> [--limit N]
+```text
+slack thread list <channel> <ts> [--limit N] [--all | --cursor TS]
+slack thread list <message-url> [--limit N] [--all | --cursor TS]
 ```
 
-Pair with `slack message list --has-replies` to locate a thread root
-first. `ts` is the parent message's timestamp; a permalink to any reply
-also works - it resolves to the parent thread.
+Use `slack message list --has-replies` to find thread parents.  A reply permalink also resolves to its parent thread.
 
-Rows are oldest first, parent first, when the thread fits in one page.
-A longer thread does not page cleanly: one page is the parent plus the
-**newest** `--limit` replies, and under `--all` pages run newest to
-oldest with the parent repeated at the top of each. Pass `--limit 200`
-for a long thread. Past 200 replies, use `--all`, drop the duplicate
-parent rows, and sort by `ts`.
+Replies are oldest first.  The first page includes the parent and up to `--limit` replies (default 50, max 200).  Use `--all` for the whole thread.  To continue one page at a time, pass `_meta.next_cursor` as `--cursor` for the same thread.  The cursor is the last reply's timestamp.  Resumed pages contain only replies.
 
-```
-slack thread list https://acme.slack.com/archives/C01ABC/p1709251200000100
+```bash
+slack thread list https://acme.slack.com/archives/C01ABC/p1709251200000100 --all
 ```
 
 ### Search (requires user token)
@@ -1063,7 +1057,7 @@ resolves it to the parent thread (no channel/ts juggling).
 
 ```
 PERMA=$(slack search messages "Q3 roadmap in:#general" --limit 1 | jq -r 'select(._meta == null) | .permalink')
-slack thread list "$PERMA"
+slack thread list "$PERMA" --all
 ```
 
 ### Stage a draft reply to a message you found

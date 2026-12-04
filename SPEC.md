@@ -130,10 +130,9 @@ unchanged. The codes the CLI raises for failures Slack did not name:
   names the status (exit 1).
 - `parse_error` - the response body was not the JSON the API returns. Usually a
   proxy or captive portal intercepting the request (exit 1).
-- `invalid_cursor` - Slack rejected the token passed to `--cursor`; it is void,
-  so rerun without it (exit 1).
-- `pagination_error` - Slack returned a cursor that repeats a page already
-  fetched, which would loop forever (exit 1).
+- `invalid_cursor` - The supplied cursor is invalid.  Rerun without it (exit 1).
+- `pagination_error` - Slack returned a repeated cursor or a thread page that
+  cannot be used to continue in reply order (exit 1).
 - `search_page_limit`, `file_page_limit` - the page asked for is above 100, the
   last page Slack serves for `search.messages`, `search.files`, and
   `files.list` (exit 1). The request is never sent, because Slack answers a
@@ -486,8 +485,8 @@ resumed run can duplicate or miss items if the underlying data changed. Work
 that needs consistency should rerun from the start and deduplicate by ID.
 
 A cursor is only valid for the same command, the same flags, and the same
-workspace that produced it. Slack mints it against one endpoint and one set of
-server-side filters, so reusing it after changing `--type`, the archive setting,
+workspace that produced it.  Slack-minted cursors are tied to an endpoint and
+a set of server-side filters, so reusing it after changing `--type`, the archive setting,
 `--include-non-member`, the workspace, or the CLI version is undefined - Slack
 may reject it or answer from a different result set. Discard it and rerun from
 the start instead.
@@ -1055,32 +1054,35 @@ Slack API: `chat.getPermalink`
 
 #### slack thread list
 
-Aliased as `slack thread read`. Includes the parent message as the first result (the parent can be identified by `ts == thread_ts`).
+Aliased as `slack thread read`.  Replies are oldest first.  The first page begins with the parent message.
 
-```
+```text
 slack thread list <channel> <timestamp> [flags]
 slack thread list <message-url> [flags]
-  --limit    Page size (default: 50, max: 200)
-  --cursor   Continue from previous page
+  --limit    Replies per page (default: 50, max: 200)
+  --cursor   Resume after the reply timestamp in next_cursor
   --all      Fetch all pages
 ```
 
-A message permalink replaces channel + timestamp. A link to any reply resolves to its parent thread (via `thread_ts`), so pasting any message in a thread returns the whole thread.
+Pass a parent timestamp in Slack's `seconds.microseconds` format with six fractional digits, or pass a message permalink.  A reply permalink identifies its parent thread via `thread_ts`.
 
-Known defect, measured 2026-11-10 and not yet fixed: a thread with more replies than `--limit` does not page in thread order. `conversations.replies` walks newest-first and prepends the parent to every page, so one page is the parent plus the newest `--limit` replies (oldest first inside the page), and an `--all` run emits pages newest to oldest with the parent repeated on each. A thread that fits in one page is correct: parent, then replies oldest first. Until this is fixed, `--limit 200` covers most threads, and a consumer of a longer one must drop duplicate parent rows and sort by `ts`.
+The first page contains the parent plus up to `--limit` replies.  Use `--all` for the whole thread or pass `_meta.next_cursor` back as `--cursor` with the same thread.  The cursor is the last reply's Slack timestamp.  A resumed page contains only replies.  Rerun from the beginning if you saved a cursor from a version that issued Slack's opaque tokens.
 
-```
-$ slack thread list #general 1709251200.000100 --limit=3
+```console
+$ slack thread list '#general' 1709251200.000100 --limit=2
 {"type":"message","user":"U01XYZ","text":"Hey team, the deploy is done.","ts":"1709251200.000100","ts_iso":"2024-03-01T00:00:00Z","thread_ts":"1709251200.000100","reply_count":3,"reply_users":["U02ABC","U03DEF"],"latest_reply":"1709251500.000200","latest_reply_iso":"2024-03-01T00:05:00Z"}
 {"type":"message","user":"U02ABC","text":"Nice! Any issues?","ts":"1709251300.000150","ts_iso":"2024-03-01T00:01:40Z","thread_ts":"1709251200.000100"}
 {"type":"message","user":"U01XYZ","text":"All clean so far.","ts":"1709251400.000180","ts_iso":"2024-03-01T00:03:20Z","thread_ts":"1709251200.000100"}
-{"_meta":{"has_more":true,"next_cursor":"bmV4dF90czox"}}
+{"_meta":{"has_more":true,"next_cursor":"1709251400.000180"}}
 ```
 
 Errors:
 
 - `channel_not_found` (exit 1): No channel matching the input.
 - `thread_not_found` (exit 1): No message at the given timestamp, or message has no replies.
+- `invalid_input` (exit 1): The parent timestamp or positional arguments are malformed.
+- `invalid_cursor` (exit 1): The cursor must be a Slack reply timestamp after the parent.
+- `pagination_error` (exit 1): Slack omitted the first page's parent, violated reply order, or claimed more pages without returning a reply.  The trailer is terminal.
 - `not_authed` (exit 2): No token.
 
 Slack API: `conversations.replies`

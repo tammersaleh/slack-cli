@@ -167,6 +167,10 @@ func TestMessageGet_ThreadReply(t *testing.T) {
 		if r.FormValue("ts") != parentTS {
 			t.Errorf("expected replies ts=%s (thread parent), got %q", parentTS, r.FormValue("ts"))
 		}
+		if r.FormValue("oldest") != replyTS || r.FormValue("latest") != replyTS ||
+			r.FormValue("inclusive") != "1" || r.FormValue("cursor") != "" {
+			t.Error("expected an inclusive window on the exact reply timestamp")
+		}
 		// conversations.replies always prepends the thread parent, even with a
 		// tight oldest/latest window - the fallback must scan past it.
 		_ = json.NewEncoder(w).Encode(map[string]any{
