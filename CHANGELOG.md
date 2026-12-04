@@ -1,5 +1,16 @@
 # Changelog
 
+## [8.0.0](https://github.com/tammersaleh/slack-cli/compare/v7.1.0...v8.0.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* next_cursor is a reply timestamp, and --limit N is the parent plus the first N replies. Restart any walk that holds a cursor from an older version.
+
+### Bug Fixes
+
+* paginate thread replies oldest first ([c22bc11](https://github.com/tammersaleh/slack-cli/commit/c22bc11febd134c3e25af85ac3f4c5d26aa5e6a9))
+
 ## [7.1.0](https://github.com/tammersaleh/slack-cli/compare/v7.0.0...v7.1.0) (2026-12-04)
 
 
