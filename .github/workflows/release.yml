@@ -66,7 +66,7 @@ jobs:
       # RELEASE_PAT, not GITHUB_TOKEN, opens the release PR and cuts the tag.
       # CI ignores the release PR on purpose: verify already tested the commits
       # it releases.
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
           token: ${{ secrets.RELEASE_PAT }}
@@ -114,7 +114,7 @@ jobs:
           ref: ${{ needs.release-please.outputs.tag_name }}
           # GoReleaser authenticates through the environment, not .git/config.
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.0
